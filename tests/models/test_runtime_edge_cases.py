@@ -6,6 +6,7 @@ import pytest
 import torch
 from scipy.stats import rankdata
 
+from pyaging import models
 from pyaging.models import Pasta, PastaMouse, PCGrimAge, PhenoAge, Reg, epiTOC1, stemTOC
 from pyaging.models._base_models import pyagingModel
 from pyaging.predict._transforms import mortality_to_phenoage_saopaulo
@@ -16,6 +17,42 @@ def _linear(weights):
     with torch.no_grad():
         model.weight.copy_(torch.tensor([weights], dtype=torch.float64))
     return model
+
+
+@pytest.mark.parametrize(
+    "model_class",
+    [
+        models.Han,
+        models.Horvath2013,
+        models.PCHorvath2013,
+        models.PCSkinAndBlood,
+        models.PedBE,
+        models.SkinAndBlood,
+        models.IntrinClock,
+        models.PipekElasticNet,
+        models.PipekFilteredH,
+        models.PipekRetrainedH,
+        models.CorticalClock,
+        models.Wu,
+    ],
+)
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_horvath_age_transform_matches_each_clocks_piecewise_formula(model_class, dtype):
+    x = torch.tensor([[-torch.inf, -2.0, -0.0], [0.01, 1000.0, torch.nan]], dtype=dtype).T
+    adult_age = 48 if model_class is models.Wu else 20
+    expected = torch.empty_like(x)
+    negative = x < 0
+    expected[negative] = (1 + adult_age) * torch.exp(x[negative]) - 1
+    expected[~negative] = (1 + adult_age) * x[~negative] + adult_age
+    if model_class is models.Wu:
+        expected /= 12
+    torch.testing.assert_close(model_class().postprocess(x), expected, rtol=0, atol=0, equal_nan=True)
+
+
+def test_horvath_age_transform_gradient_for_large_positive_predictor():
+    x = torch.tensor([1000.0], dtype=torch.float64, requires_grad=True)
+    models.Horvath2013().postprocess(x).backward()
+    assert x.grad.item() == 21
 
 
 @pytest.mark.parametrize("model_class", [Pasta, Reg, PastaMouse])

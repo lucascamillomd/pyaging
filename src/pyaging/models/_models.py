@@ -42,6 +42,14 @@ LINAGE2_COMORBIDITY_ITEMS = (
 )
 
 
+def _inverse_age_transform(x, adult_age=20):
+    """Convert a Horvath linear predictor to age, with an exponential branch below zero."""
+    # Bound the exponential at zero to avoid overflow on the unused positive branch.
+    childhood = (1 + adult_age) * x.clamp(max=0).exp() - 1
+    adulthood = (1 + adult_age) * x + adult_age
+    return torch.where(x < 0, childhood, adulthood)
+
+
 def _global_median(x):
     """Keep the rank clocks' lower median and all-missing zero fallback."""
     median = torch.nanmedian(x)
@@ -121,12 +129,10 @@ def _quantile_without_sentinel(x, q):
 
 
 def _species_indices(x_species):
-    """Pick each sample's species column, refusing samples that name none.
-
-    ``argmax`` of a row without any positive indicator is column 0, which would
-    silently score the sample with the first species' life history.
-    """
-    missing = ~(x_species > 0).any(dim=1)
+    """Select the largest positive species indicator, ignoring missing indicators."""
+    positives = torch.where(x_species > 0, x_species, 0)
+    maximum, indices = positives.max(dim=1)
+    missing = maximum == 0
     if missing.any():
         raise ValueError(
             f"{int(missing.sum())} sample(s) have no species set. Species-aware mammalian clocks convert "
@@ -134,7 +140,7 @@ def _species_indices(x_species):
             "exactly as it appears in the clock's features (for example 'Homo sapiens'), set to 1 for "
             "every sample of that species."
         )
-    return torch.argmax(x_species, dim=1)
+    return indices
 
 
 class AltumAge(pyagingModel):
@@ -425,25 +431,7 @@ class Han(pyagingModel):
         return x
 
     def postprocess(self, x):
-        """
-        Applies an anti-logarithmic linear transformation to a PyTorch tensor.
-        """
-        adult_age = 20
-
-        # Create a mask for negative and non-negative values
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-
-        # Initialize the result tensor
-        age_tensor = torch.empty_like(x)
-
-        # Exponential transformation for negative values
-        age_tensor[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-
-        # Linear transformation for non-negative values
-        age_tensor[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-
-        return age_tensor
+        return _inverse_age_transform(x)
 
 
 class Hannum(pyagingModel):
@@ -471,25 +459,7 @@ class Horvath2013(pyagingModel):
         return x
 
     def postprocess(self, x):
-        """
-        Applies an anti-logarithmic linear transformation to a PyTorch tensor.
-        """
-        adult_age = 20
-
-        # Create a mask for negative and non-negative values
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-
-        # Initialize the result tensor
-        age_tensor = torch.empty_like(x)
-
-        # Exponential transformation for negative values
-        age_tensor[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-
-        # Linear transformation for non-negative values
-        age_tensor[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-
-        return age_tensor
+        return _inverse_age_transform(x)
 
 
 class HypoClock(pyagingModel):
@@ -1294,25 +1264,7 @@ class PCHorvath2013(pyagingModel):
         return x
 
     def postprocess(self, x):
-        """
-        Applies an anti-logarithmic linear transformation to a PyTorch tensor.
-        """
-        adult_age = 20
-
-        # Create a mask for negative and non-negative values
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-
-        # Initialize the result tensor
-        age_tensor = torch.empty_like(x)
-
-        # Exponential transformation for negative values
-        age_tensor[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-
-        # Linear transformation for non-negative values
-        age_tensor[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-
-        return age_tensor
+        return _inverse_age_transform(x)
 
 
 class PCPhenoAge(pyagingModel):
@@ -1334,25 +1286,7 @@ class PCSkinAndBlood(pyagingModel):
         return x
 
     def postprocess(self, x):
-        """
-        Applies an anti-logarithmic linear transformation to a PyTorch tensor.
-        """
-        adult_age = 20
-
-        # Create a mask for negative and non-negative values
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-
-        # Initialize the result tensor
-        age_tensor = torch.empty_like(x)
-
-        # Exponential transformation for negative values
-        age_tensor[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-
-        # Linear transformation for non-negative values
-        age_tensor[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-
-        return age_tensor
+        return _inverse_age_transform(x)
 
 
 class Pasta(pyagingModel):
@@ -1729,25 +1663,7 @@ class PedBE(pyagingModel):
         return x
 
     def postprocess(self, x):
-        """
-        Applies an anti-logarithmic linear transformation to a PyTorch tensor.
-        """
-        adult_age = 20
-
-        # Create a mask for negative and non-negative values
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-
-        # Initialize the result tensor
-        age_tensor = torch.empty_like(x)
-
-        # Exponential transformation for negative values
-        age_tensor[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-
-        # Linear transformation for non-negative values
-        age_tensor[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-
-        return age_tensor
+        return _inverse_age_transform(x)
 
 
 class Petkovich(pyagingModel):
@@ -1852,25 +1768,7 @@ class SkinAndBlood(pyagingModel):
         return x
 
     def postprocess(self, x):
-        """
-        Applies an anti-logarithmic linear transformation to a PyTorch tensor.
-        """
-        adult_age = 20
-
-        # Create a mask for negative and non-negative values
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-
-        # Initialize the result tensor
-        age_tensor = torch.empty_like(x)
-
-        # Exponential transformation for negative values
-        age_tensor[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-
-        # Linear transformation for non-negative values
-        age_tensor[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-
-        return age_tensor
+        return _inverse_age_transform(x)
 
 
 class Stubbs(pyagingModel):
@@ -2453,25 +2351,7 @@ class IntrinClock(pyagingModel):
         return x
 
     def postprocess(self, x):
-        """
-        Applies an anti-logarithmic linear transformation to a PyTorch tensor.
-        """
-        adult_age = 20
-
-        # Create a mask for negative and non-negative values
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-
-        # Initialize the result tensor
-        age_tensor = torch.empty_like(x)
-
-        # Exponential transformation for negative values
-        age_tensor[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-
-        # Linear transformation for non-negative values
-        age_tensor[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-
-        return age_tensor
+        return _inverse_age_transform(x)
 
 
 class ABEC(pyagingModel):
@@ -2533,25 +2413,7 @@ class PipekElasticNet(pyagingModel):
         return x
 
     def postprocess(self, x):
-        """
-        Applies an anti-logarithmic linear transformation to a PyTorch tensor.
-        """
-        adult_age = 20
-
-        # Create a mask for negative and non-negative values
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-
-        # Initialize the result tensor
-        age_tensor = torch.empty_like(x)
-
-        # Exponential transformation for negative values
-        age_tensor[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-
-        # Linear transformation for non-negative values
-        age_tensor[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-
-        return age_tensor
+        return _inverse_age_transform(x)
 
 
 class PipekFilteredH(pyagingModel):
@@ -2562,25 +2424,7 @@ class PipekFilteredH(pyagingModel):
         return x
 
     def postprocess(self, x):
-        """
-        Applies an anti-logarithmic linear transformation to a PyTorch tensor.
-        """
-        adult_age = 20
-
-        # Create a mask for negative and non-negative values
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-
-        # Initialize the result tensor
-        age_tensor = torch.empty_like(x)
-
-        # Exponential transformation for negative values
-        age_tensor[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-
-        # Linear transformation for non-negative values
-        age_tensor[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-
-        return age_tensor
+        return _inverse_age_transform(x)
 
 
 class PipekRetrainedH(pyagingModel):
@@ -2591,25 +2435,7 @@ class PipekRetrainedH(pyagingModel):
         return x
 
     def postprocess(self, x):
-        """
-        Applies an anti-logarithmic linear transformation to a PyTorch tensor.
-        """
-        adult_age = 20
-
-        # Create a mask for negative and non-negative values
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-
-        # Initialize the result tensor
-        age_tensor = torch.empty_like(x)
-
-        # Exponential transformation for negative values
-        age_tensor[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-
-        # Linear transformation for non-negative values
-        age_tensor[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-
-        return age_tensor
+        return _inverse_age_transform(x)
 
 
 class GrimAge2ADM(pyagingModel):
@@ -3250,14 +3076,7 @@ class EnsembleAgeHumanMouse(LinearReferenceClock):
 
 class CorticalClock(LinearReferenceClock):
     def postprocess(self, x):
-        """Horvath anti-logarithmic linear transformation (adult age = 20)."""
-        adult_age = 20
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-        age = torch.empty_like(x)
-        age[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-        age[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-        return age
+        return _inverse_age_transform(x)
 
 
 class Bohlin(LinearReferenceClock):
@@ -3280,14 +3099,7 @@ class EPICGA(LinearReferenceClock):
 
 class Wu(LinearReferenceClock):
     def postprocess(self, x):
-        """Horvath anti-log (adult age = 48) giving months, then months to years."""
-        adult_age = 48
-        mask_negative = x < 0
-        mask_non_negative = ~mask_negative
-        age = torch.empty_like(x)
-        age[mask_negative] = (1 + adult_age) * torch.exp(x[mask_negative]) - 1
-        age[mask_non_negative] = (1 + adult_age) * x[mask_non_negative] + adult_age
-        return age / 12.0
+        return _inverse_age_transform(x, adult_age=48) / 12.0
 
 
 class CVDWesterman(LinearReferenceClock):

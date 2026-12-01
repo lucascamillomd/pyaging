@@ -169,6 +169,21 @@ def test_a_frame_that_is_not_the_cohort_raises(monkeypatch, index):
         pya.pred.predict_age(_raw_adata(), ["cohort"], verbose=False)
 
 
+@pytest.mark.parametrize("frame_index", [["s0", "s0", "s1"], ["s0", "s1"]])
+def test_duplicate_sample_ids_cannot_silently_reassign_transformed_rows(monkeypatch, frame_index):
+    adata = _raw_adata()
+    adata.obs_names = ["s0", "s0", "s1"]
+    frame = TRANSFORMED.iloc[: len(frame_index)].set_axis(frame_index)
+    monkeypatch.setitem(_pred_utils.COHORT_TRANSFORMS, "fake", lambda *args, **kwargs: frame)
+    _patch_clocks(monkeypatch, [_stub_clock("cohort", ["101"])])
+
+    with pytest.raises(ValueError, match="unique sample"):
+        pya.pred.predict_age(adata, "cohort", verbose=False)
+
+    assert "cohort" not in adata.obs
+    assert "X_cohort" not in adata.obsm
+
+
 def test_transform_runs_once_for_two_clocks_sharing_it(monkeypatch, fake_transform):
     models = [_stub_clock("cohort_a", ["101"]), _stub_clock("cohort_b", ["102"])]
     _patch_clocks(monkeypatch, models)

@@ -5,8 +5,6 @@ import math
 from functools import lru_cache
 from importlib import resources
 
-import numpy as np
-
 _UNBOUNDED = {"unit": None, "low": None, "high": None}
 
 
@@ -56,7 +54,10 @@ def resolve_feature_bounds(features, data_type, feature_units=None):
     ValueError
         If ``feature_units`` is a list whose length differs from ``features``.
     """
-    features = list(features)
+    import numpy as np
+
+    if not isinstance(features, (list, tuple)):
+        features = list(features)
     if feature_units is None or isinstance(feature_units, str):
         overrides = [feature_units] * len(features)
     elif len(feature_units) != len(features):
@@ -75,7 +76,7 @@ def resolve_feature_bounds(features, data_type, feature_units=None):
     high = np.full(len(features), default_high)
     # Most features on a methylation clock are CpGs with no entry of their own, so
     # only pay for the per-feature lookup when the registry has something to say.
-    if entries.keys() & set(features):
+    if not entries.keys().isdisjoint(features):
         for index, feature in enumerate(features):
             entry = entries.get(feature)
             if entry is None:
@@ -158,9 +159,10 @@ def get_feature_ranges(clock_name: str):
     model = load_clock(clock_name, verbose=False)
     if model.features is None:
         raise ValueError(f"clock {clock_name!r} has no feature list, so its feature ranges cannot be resolved")
-    records = resolve_feature_ranges(
-        model.features,
+    features = list(model.features)
+    units, low, high = resolve_feature_bounds(
+        features,
         getattr(model, "feature_range_data_type", None) or model.metadata.get("data_type"),
         getattr(model, "feature_units", None),
     )
-    return pd.DataFrame.from_records(records)
+    return pd.DataFrame({"feature": features, "unit": units, "low": low, "high": high})

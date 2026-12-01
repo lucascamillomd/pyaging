@@ -59,7 +59,8 @@ reproducibility is required. A package-only release need not create a data tag,
 but a release whose weights changed must have its Hugging Face data tag. The
 `v0.6.1` and `v0.6.2` tags were added on 2026-11-19, after those releases:
 on the shared repository, on `pyaging/phenoage`, and on the eight clocks that
-have no copy in the shared repository. 0.6.0 and 0.6.3 changed no weights and have no tag.
+have no copy in the shared repository. The 0.6.0, 0.6.3 and 0.6.4 package
+releases use existing weights and have no corresponding data tag.
 
 For an authorized data release, `clocks/hf_repo_sync.py` uploads weights,
 metadata, model cards, and clock-specific `*_*.csv.gz` sidecars. tAge requires

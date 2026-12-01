@@ -80,33 +80,41 @@ def quantile_normalize_with_gold_standard(x, gold_standard_means):
     target at the rank. NaN entries stay NaN; the rest of their row is ranked
     against the full-length target.
     """
-    # Sort the gold standard means
     sorted_gold_standard = np.sort(gold_standard_means)
-    # Integer counts still need to retain fractional reference quantiles.
-    x_normalized = np.array(x, dtype=np.result_type(x.dtype, sorted_gold_standard.dtype), copy=True)
+    dtype = np.result_type(x.dtype, sorted_gold_standard.dtype)
+    if not np.issubdtype(dtype, np.inexact):
+        dtype = np.float64  # Even integer targets can have fractional midpoints.
     quantile_indices = np.round(np.linspace(0, len(sorted_gold_standard) - 1, x.shape[1])).astype(int)
-    normalized_data = sorted_gold_standard[quantile_indices]
+    targets = sorted_gold_standard[quantile_indices].astype(dtype, copy=False)
 
-    # argsort places NaN last, so it never splits a group of tied values.
-    order = np.argsort(x_normalized, axis=1)
-    sorted_values = np.take_along_axis(x_normalized, order, axis=1)
-    positions = np.broadcast_to(np.arange(x_normalized.shape[1]), order.shape)
-    starts = np.ones(order.shape, dtype=bool)
-    starts[:, 1:] = sorted_values[:, 1:] != sorted_values[:, :-1]
-    ends = np.ones(order.shape, dtype=bool)
-    ends[:, :-1] = starts[:, 1:]
-    first = np.maximum.accumulate(np.where(starts, positions, 0), axis=1)
-    last = np.minimum.accumulate(np.where(ends, positions, x_normalized.shape[1] - 1)[:, ::-1], axis=1)[:, ::-1]
-    lower = (first + last) // 2
-    upper = lower + (first + last) % 2
-    values = 0.5 * (normalized_data[lower] + normalized_data[upper])
+    # Rank the original values so casting large integers cannot create false ties.
+    order = np.argsort(x, axis=1)
+    sorted_values = np.take_along_axis(x, order, axis=1)
+    ties = sorted_values[:, 1:] == sorted_values[:, :-1]
+    values = targets
+    if ties.any():
+        positions = np.arange(x.shape[1])
+        starts = np.ones(order.shape, dtype=bool)
+        starts[:, 1:] = ~ties
+        ends = np.ones(order.shape, dtype=bool)
+        ends[:, :-1] = ~ties
+        first = np.maximum.accumulate(np.where(starts, positions, 0), axis=1)
+        last = np.minimum.accumulate(np.where(ends, positions, x.shape[1] - 1)[:, ::-1], axis=1)[:, ::-1]
+        # Index 2*i is target i; index 2*i + 1 is its midpoint with target i+1.
+        ranks = np.empty(2 * len(targets) - 1, dtype=dtype)
+        ranks[::2] = targets
+        left, right = targets[:-1], targets[1:]
+        # Halve large targets before adding, and small targets afterwards to
+        # preserve subnormal values. Integer-rank targets need no arithmetic.
+        scale = np.where(np.maximum(np.abs(left), np.abs(right)) > np.finfo(dtype).max / 2, 0.5, 1.0)
+        with np.errstate(invalid="ignore"):
+            ranks[1::2] = (left * scale + right * scale) * (0.5 / scale)
+        values = ranks[first + last]
 
-    nan = np.isnan(x_normalized)
-    np.put_along_axis(x_normalized, order, values, axis=1)
-    if nan.any():
-        x_normalized[nan] = np.nan
-
-    return x_normalized
+    result = np.empty_like(x, dtype=dtype)
+    np.put_along_axis(result, order, values, axis=1)
+    result[np.isnan(x)] = np.nan
+    return result
 
 
 def mortality_to_phenoage_saopaulo(x, m_n, m_d, ba_n, ba_d, ba_i):

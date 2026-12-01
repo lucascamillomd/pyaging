@@ -138,6 +138,31 @@ def test_in_place_preprocessing_does_not_mutate_retained_features():
     assert [call.args for call in progress.call_args_list] == [(1, 3), (2, 3), (3, 3)]
 
 
+def test_skipping_empty_samples_only_gathers_one_inference_batch_at_a_time():
+    gathered_rows = []
+
+    class TrackingArray(np.ndarray):
+        def __getitem__(self, key):
+            result = super().__getitem__(key)
+            if isinstance(key, np.ndarray):  # Advanced indexing allocates a copy.
+                gathered_rows.append(result.shape[0])
+            return result
+
+    values = np.arange(24, dtype=np.float64).reshape(8, 3)
+    values[[1, 5]] = np.nan
+    adata = anndata.AnnData(values.copy())
+    adata.obsm["X_test"] = values.copy().view(TrackingArray)
+    progress = Mock()
+
+    with pytest.warns(UserWarning, match="2 samples"):
+        predictions = predict_ages_with_model(adata, _InPlaceClock(), "cpu", 2, Mock(), progress_callback=progress)
+
+    np.testing.assert_array_equal(predictions.numpy().ravel(), values.sum(axis=1) + 30)
+    np.testing.assert_array_equal(np.asarray(adata.obsm["X_test"]), values)
+    assert all(rows <= 2 for rows in gathered_rows)
+    assert [call.args for call in progress.call_args_list] == [(1, 3), (2, 3), (3, 3)]
+
+
 @pytest.mark.parametrize("batch_size", [0, -1, 1.5, True])
 def test_invalid_batch_size_fails_before_loading_or_mutating(monkeypatch, batch_size):
     load = Mock()

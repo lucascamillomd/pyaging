@@ -13,6 +13,21 @@ from pyaging.preprocess import df_to_adata, impute_missing_values
 STRATEGIES = ["knn", "mean", "median", "constant"]
 
 
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_imputation_preserves_missing_covariates(strategy):
+    frame = pd.DataFrame(
+        {"a": [1.0, 2.0, np.nan], "b": [1.0, 2.0, 3.0], "age": [30.0, np.nan, 40.0], "female": [None] * 3}
+    )
+    adata = df_to_adata(frame, imputer_strategy=strategy, verbose=False)
+
+    assert adata.var_names.tolist() == frame.columns.tolist()
+    for matrix in (adata.X, adata.layers["X_imputed"]):
+        np.testing.assert_array_equal(matrix[:, 2:], frame[["age", "female"]].to_numpy(dtype=float))
+        assert np.isfinite(matrix[2, 0])
+    np.testing.assert_array_equal(adata.layers["X_original"], frame.to_numpy(dtype=float))
+    np.testing.assert_allclose(adata.var["percent_na"], [1 / 3, 0, 1 / 3, 1])
+
+
 def _frame():
     rng = np.random.default_rng(0)
     values = rng.random((8, 12))

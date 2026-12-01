@@ -10,7 +10,6 @@ from urllib.error import ContentTooShortError
 from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
-import torch
 from rich.columns import Columns
 from rich.table import Table
 from rich.text import Text
@@ -125,15 +124,22 @@ def load_clock_metadata(dir: str, logger, indent_level: int = 2) -> dict:
     <class 'dict'>
 
     """
+    return copy.deepcopy(_read_clock_metadata(dir, logger, indent_level))
+
+
+def _read_clock_metadata(dir: str, logger, indent_level: int) -> dict:
+    """Read the shared catalog. Only the public loader hands a copy to its caller."""
     revision = get_data_revision()
     cached = _clock_metadata_cache.get(revision)
     # The cache may have been pruned since the file was resolved.
     if cached is not None and os.path.isfile(cached[0]):
-        return copy.deepcopy(cached[1])
+        return cached[1]
     metadata_path = download_hf_file("all_clock_metadata.pt", dir, logger, indent_level=indent_level)
     # The metadata holds only plain containers, strings and numbers.
+    import torch
+
     all_clock_metadata = torch.load(metadata_path, weights_only=True)
-    _clock_metadata_cache[revision] = (metadata_path, copy.deepcopy(all_clock_metadata))
+    _clock_metadata_cache[revision] = (metadata_path, all_clock_metadata)
     return all_clock_metadata
 
 
@@ -225,9 +231,7 @@ def find_clock_by_doi(search_doi: str, dir: str = "pyaging_data", verbose: bool 
 
     Notes
     -----
-    The function internally calls `load_clock_metadata` to load the metadata of all available
-    aging clocks. It then iterates over this metadata to find matches. The logging includes
-    starting and ending messages for the search process, and a summary of the findings.
+    The function searches the cached clock catalog for matching DOIs.
 
     Progress is reported through the package's step display. It's important to ensure that the metadata
     contains the 'doi' field for each clock for the search to be effective.
@@ -244,7 +248,7 @@ def find_clock_by_doi(search_doi: str, dir: str = "pyaging_data", verbose: bool 
 
     """
     with live_step("searching clocks by DOI", verbose) as (step, pipeline_logger):
-        all_clock_metadata = load_clock_metadata(dir, pipeline_logger, indent_level=1)
+        all_clock_metadata = _read_clock_metadata(dir, pipeline_logger, indent_level=1)
         wanted = _normalize_doi(search_doi)
         matching_clocks = [
             name for name, meta in all_clock_metadata.items() if wanted and _normalize_doi(meta.get("doi")) == wanted
@@ -292,8 +296,7 @@ def cite_clock(clock_name: str, dir: str = "pyaging_data", verbose: bool = True)
 
     Notes
     -----
-    The function calls `load_clock_metadata` to load the entire metadata of aging clocks and
-    then searches for the specified clock. It logs the progress of the search and the results.
+    The function looks up the specified clock in the cached catalog.
     Progress is reported through the package's step display.
 
     The function assumes that the metadata for each clock may contain a 'citation' field. If
@@ -323,7 +326,7 @@ def cite_clock(clock_name: str, dir: str = "pyaging_data", verbose: bool = True)
     )
 
     with live_step(f"looking up citation for {clock_name}", verbose) as (step, pipeline_logger):
-        all_clock_metadata = load_clock_metadata(dir, pipeline_logger, indent_level=1)
+        all_clock_metadata = _read_clock_metadata(dir, pipeline_logger, indent_level=1)
         clock_dict = all_clock_metadata.get(clock_name)
         citation = clock_dict.get("citation") if clock_dict else None
         if citation:
@@ -367,13 +370,7 @@ def show_all_clocks(dir: str = "pyaging_data", verbose: bool = True) -> None:
 
     Notes
     -----
-    The function calls `load_clock_metadata` to load the metadata containing the aging clocks.
-    It then iterates over this metadata to log the name of each clock. The function uses the
-    the package's step display, ensuring that the output is properly formatted and
-    indented.
-
-    The logger's progress methods (`start_progress` and `finish_progress`) are used to indicate
-    the start and end of the process, providing a clear indication of the function's operation.
+    The function displays names from the cached clock catalog in alphabetical order.
 
     Examples
     --------
@@ -385,7 +382,7 @@ def show_all_clocks(dir: str = "pyaging_data", verbose: bool = True) -> None:
 
     """
     with live_step("loading clock metadata", verbose) as (step, pipeline_logger):
-        all_clock_metadata = load_clock_metadata(dir, pipeline_logger, indent_level=1)
+        all_clock_metadata = _read_clock_metadata(dir, pipeline_logger, indent_level=1)
         all_clocks = sorted(all_clock_metadata.keys())
         step.payload(Columns(all_clocks, padding=(0, 2)))
         step.done(f"{len(all_clocks)} clocks available")
@@ -420,11 +417,7 @@ def get_clock_metadata(clock_name: str, dir: str = "pyaging_data", verbose: bool
 
     Notes
     -----
-    The function first calls `load_clock_metadata` to load all clock metadata. It then
-    extracts the metadata for the specified clock and logs each piece of information.
-    The logger's progress methods (`start_progress` and `finish_progress`) are used to
-    indicate the start and end of the retrieval process, enhancing user understanding
-    of the operation.
+    The function displays the fields of the specified clock from the cached catalog.
 
     If the clock name is not found, a warning reports that the clock is unavailable.
 
@@ -439,7 +432,7 @@ def get_clock_metadata(clock_name: str, dir: str = "pyaging_data", verbose: bool
     """
     clock_name = clock_name.strip().lower()
     with live_step(f"loading {clock_name} metadata", verbose) as (step, pipeline_logger):
-        all_clock_metadata = load_clock_metadata(dir, pipeline_logger, indent_level=1)
+        all_clock_metadata = _read_clock_metadata(dir, pipeline_logger, indent_level=1)
         clock_dict = all_clock_metadata.get(clock_name)
         if clock_dict is None:
             step.warn(f"{clock_name} is not currently available in pyaging")
@@ -477,6 +470,8 @@ def print_model_details(model, max_list_length=30, max_tensor_elements=30):
     - Model Parameters and Weights: Parameters of the model, including weights and biases, with
       size and value information.
     """
+
+    import torch
 
     divider = "\n%==================================== Model Details ====================================%\n"
 

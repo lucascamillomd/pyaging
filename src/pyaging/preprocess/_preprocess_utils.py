@@ -10,6 +10,10 @@ from ..utils._utils import progress
 # Upper bound on the elements of each float64 temporary in the KNN distance computation.
 _KNN_BLOCK_ELEMENTS = 1 << 21
 
+# Clocks read these directly from the sample. A cohort average is never a
+# substitute for an unknown age or sex.
+_REQUIRED_COVARIATES = frozenset({"age", "female"})
+
 
 def _nan_euclidean_ranking(X: np.ndarray, rows: np.ndarray) -> np.ndarray:
     """
@@ -25,6 +29,10 @@ def _nan_euclidean_ranking(X: np.ndarray, rows: np.ndarray) -> np.ndarray:
     n, p = X.shape
     total = np.zeros((rows.size, n))
     shared = np.zeros((rows.size, n))
+    # On wide arrays nearly every sample has a missing probe. When the block
+    # covers the whole cohort, use views and reuse the transposed cross-product.
+    all_rows = rows.size == n and np.array_equal(rows, np.arange(n))
+    receivers = slice(None) if all_rows else rows
     step = max(1, _KNN_BLOCK_ELEMENTS // max(n, 1))
     for start in range(0, p, step):
         block = X[:, start : start + step]
@@ -33,10 +41,16 @@ def _nan_euclidean_ranking(X: np.ndarray, rows: np.ndarray) -> np.ndarray:
         squares = values * values
         present = observed.astype(np.float64)
         # Zero-filled values make each product count only features observed by both samples.
-        total += squares[rows] @ present.T
-        total += present[rows] @ squares.T
-        total -= 2.0 * (values[rows] @ values.T)
-        shared += present[rows] @ present.T
+        if all_rows:
+            cross = squares @ present.T
+            total += cross
+            total += cross.T
+            del cross
+        else:
+            total += squares[rows] @ present.T
+            total += present[rows] @ squares.T
+        total -= 2.0 * (values[receivers] @ values.T)
+        shared += present[receivers] @ present.T
     np.maximum(total, 0.0, out=total)
     with np.errstate(divide="ignore", invalid="ignore"):
         total /= shared
@@ -171,6 +185,7 @@ def impute_missing_values(adata: anndata.AnnData, strategy: str, logger, indent_
     Samples with no observed feature are not imputed: they stay NaN in ``adata.X`` and
     ``adata.layers["X_imputed"]``, do not inform the imputation of other samples, and are
     reported in a warning because they will receive NaN predictions.
+    Missing per-sample ``age`` and ``female`` values also stay NaN.
 
     The function ensures that no imputation is performed if there are no missing values in the
     dataset, thus preserving the original data integrity.
@@ -208,12 +223,17 @@ def impute_missing_values(adata: anndata.AnnData, strategy: str, logger, indent_
             )
 
         logger.info(f"Imputing missing values using {strategy} strategy", indent_level=2)
-        if not empty.any():
-            adata.X = _fit_imputer(adata.X, strategy)
-        else:
-            imputed = adata.X.copy(order="K")
-            if not empty.all():
+        covariates = adata.var_names.isin(_REQUIRED_COVARIATES)
+        # Skip the fit when all missing entries belong to empty samples or
+        # covariates. Keep observed covariates in KNN distance calculations.
+        if (missing_counts[~covariates] > empty.sum()).any():
+            if empty.any():
+                imputed = adata.X.copy(order="K")
                 imputed[~empty] = _fit_imputer(adata.X[~empty], strategy)
+            else:
+                imputed = _fit_imputer(adata.X, strategy)
+            if covariates.any():
+                imputed[:, covariates] = adata.X[:, covariates]
             adata.X = imputed
         adata.layers["X_imputed"] = adata.X.copy(order="K")
 
@@ -324,6 +344,16 @@ def create_anndata_object(
 
     # With no samples, columns are unknown rather than known to be all missing.
     na_column_mask = df.isna().all() if len(df) else pd.Series(False, index=df.columns)
+    # A supplied covariate with unknown values is still a valid column. Clocks
+    # that need it will return NaN for these samples.
+    missing_covariates = na_column_mask & df.columns.isin(_REQUIRED_COVARIATES)
+    if missing_covariates.any():
+        # All-None columns may have object dtype. Canonicalise only these
+        # known missing values, keeping validation strict for observed values.
+        untyped = [name for name in df.columns[missing_covariates] if not pd.api.types.is_numeric_dtype(df[name].dtype)]
+        if untyped:
+            df = df.assign(**dict.fromkeys(untyped, np.nan))
+        na_column_mask &= ~missing_covariates
 
     # Calculate the number of columns with only NAs directly
     num_columns_dropped = na_column_mask.sum()
@@ -354,7 +384,11 @@ def create_anndata_object(
 
     # Copy to detach from pandas, whose copy-on-write arrays may be read-only.
     # Nullable numeric and mixed boolean/numeric columns need an explicit dtype.
-    X = df.to_numpy(copy=True)
+    # A boolean covariate beside numeric assays makes pandas box every cell in
+    # Python objects unless the destination dtype is requested up front.
+    mixed_boolean = len(distinct) > 1 and any(pd.api.types.is_bool_dtype(dtype) for dtype in distinct)
+    conversion = {"dtype": np.float64, "na_value": np.nan} if mixed_boolean else {}
+    X = df.to_numpy(copy=True, **conversion)
     if X.dtype.kind == "O":
         X = df.to_numpy(dtype=np.float64, na_value=np.nan, copy=True)
     if np.isinf(X).any():

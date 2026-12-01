@@ -23,6 +23,7 @@ except Exception:
 import gc
 
 from ..models._base_models import pyagingModel
+from ..preprocess._preprocess_utils import _REQUIRED_COVARIATES
 from ..preprocess._tage import _prepare_tage
 from ..utils._feature_ranges import resolve_feature_bounds
 from ..utils._hf import PyAgingResourceNotFoundError, download_clock_weights
@@ -282,6 +283,8 @@ def build_cohort_feature_matrix(
         frame that merely orders the same samples differently is reordered to
         match rather than rejected.
     """
+    if adata.obs_names.has_duplicates:
+        raise ValueError("Matching transformed rows requires unique sample IDs in adata.obs_names.")
     if not frame.index.equals(adata.obs_names):
         if frame.index.has_duplicates or set(frame.index) != set(adata.obs_names):
             message = (
@@ -300,12 +303,6 @@ def _load_dnam_feature_medians() -> dict[str, float]:
     source = resources.files("pyaging.data").joinpath("dnam_feature_medians.json.gz")
     with source.open("rb") as compressed, gzip.GzipFile(fileobj=compressed) as table:
         return json.load(table)["features"]
-
-
-# Per-sample covariates some clocks read from their feature matrix. A reference
-# or zero in their place would give every sample the same age or sex, so they
-# are never substituted: absent ones are an error, NaN ones void the sample.
-_REQUIRED_COVARIATES = frozenset({"age", "female"})
 
 
 def _warn(logger, message: str, indent_level: int) -> None:
@@ -789,6 +786,7 @@ def predict_ages_with_model(
     keeps_cohort = any(
         getattr(model, name, None) is not None for name in ("prepare_cohort_context", "postprocess_cohort")
     )
+    usable_rows = None
     if no_data.any():
         names = adata.obs_names[no_data].tolist()
         shown = ", ".join(repr(name) for name in names[:_MAX_REPORTED_FEATURES])
@@ -803,8 +801,10 @@ def predict_ages_with_model(
         if no_data.all():
             return torch.full((adata.n_obs, 1), float("nan"), dtype=torch.float64, device=device)
         if not keeps_cohort:
-            matrix = matrix[~no_data]
-    starts = range(0, matrix.shape[0], batch_size)
+            # Index only the current batch, so one missing sample does not
+            # force a second full-sized copy of the cohort onto the host.
+            usable_rows = np.flatnonzero(~no_data)
+    starts = range(0, matrix.shape[0] if usable_rows is None else len(usable_rows), batch_size)
     predictions = []
     with torch.inference_mode():
         # Rank clocks fill NaNs with a cohort-wide median. Compute that scalar
@@ -814,9 +814,11 @@ def predict_ages_with_model(
         if prepare_context is not None:
             cohort_context = prepare_context(torch.as_tensor(matrix, dtype=torch.float64, device="cpu")).to(device)
         for index, start in enumerate(starts):
-            # Some clocks preprocess in place. Own each batch so those writes
-            # cannot change a retained obsm matrix or a later prediction.
-            batch = torch.as_tensor(matrix[start : start + batch_size], dtype=torch.float64).to(device, copy=True)
+            batch_slice = slice(start, start + batch_size)
+            rows = batch_slice if usable_rows is None else usable_rows[batch_slice]
+            # In-place preprocessing needs an owned batch. Advanced row
+            # indexing already made a copy, whereas a basic slice shares data.
+            batch = torch.as_tensor(matrix[rows], dtype=torch.float64).to(device, copy=usable_rows is None)
             prediction = (
                 model(batch) if prepare_context is None else model.predict_with_cohort_context(batch, cohort_context)
             )
