@@ -37,6 +37,27 @@ def test_ties_are_resolved_per_sample_in_one_batch():
     assert result.tolist() == [expected for _, expected in TIES]
 
 
+def test_integer_targets_retain_fractional_midpoints_without_overflow():
+    reference = np.array([100, 101, 102], dtype=np.int8)
+    x = np.array([[0, 0, 1]], dtype=np.int8)
+    result = quantile_normalize_with_gold_standard(x, reference)
+    np.testing.assert_array_equal(result, [[100.5, 100.5, 102.0]])
+
+
+def test_integer_values_keep_their_rank_when_normalized_to_a_float_target():
+    x = np.array([[2**53 + 1, 2**53]], dtype=np.int64)
+    result = quantile_normalize_with_gold_standard(x, np.array([0.1, 0.9]))
+    np.testing.assert_array_equal(result, [[0.9, 0.1]])
+
+
+def test_large_finite_targets_have_finite_midpoints():
+    largest = np.finfo(np.float64).max
+    reference = np.array([0.5 * largest, largest])
+    with np.errstate(over="raise"):
+        result = quantile_normalize_with_gold_standard(np.array([[1.0, 1.0], [1.0, 2.0]]), reference)
+    np.testing.assert_array_equal(result, [[0.75 * largest, 0.75 * largest], reference])
+
+
 @pytest.mark.parametrize("n_samples", [1, 2, 9])
 @pytest.mark.parametrize("n_reference", [5, 23, 120])
 def test_untied_inputs_are_bit_identical_to_the_argsort_loop(n_samples, n_reference):

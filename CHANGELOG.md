@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.4
+
+- `df_to_adata` preserves missing `age` and `female` values for all imputation
+  strategies. A clock that requires either covariate returns NaN for a sample
+  missing it. Rebuild previously imputed inputs from the original data to
+  recover those missing values.
+- Clocks that align transformed rows by sample ID reject duplicate IDs.
+  Species-aware mammalian clocks select the observed positive indicator when
+  another species indicator is NaN.
+- NumPy quantile normalization preserves fractional tied ranks for integer
+  targets, the ordering of large integers, and finite midpoints for large
+  finite targets.
+- Package imports load subpackages on demand. Preprocessing can run without
+  loading PyTorch, and metadata lookups reuse the cached catalog.
+- Wide-cohort KNN imputation reuses symmetric distance calculations. Batched
+  inference skips unusable samples without copying the entire usable cohort.
+  Feature-range tables, mixed boolean and numeric inputs, and the Horvath
+  inverse age transform also use fewer intermediate allocations.
+
+This package release uses the existing Hugging Face data and clock weights.
+
 ## 0.6.3
 
 This package release uses existing model weights and Hugging Face files. It does

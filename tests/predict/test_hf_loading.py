@@ -72,10 +72,11 @@ def test_load_clock_metadata_downloads_hf_file_and_loads_returned_path(monkeypat
     torch_load = Mock(return_value=metadata)
     logger = Mock()
     monkeypatch.setattr("pyaging.utils._utils.download_hf_file", download_hf_file)
-    monkeypatch.setattr("pyaging.utils._utils.torch.load", torch_load)
+    monkeypatch.setattr("torch.load", torch_load)
 
     result = load_clock_metadata(str(tmp_path), logger, indent_level=2)
 
-    assert result is metadata
+    assert result == metadata
+    assert result["horvath2013"] is not metadata["horvath2013"]
     download_hf_file.assert_called_once_with("all_clock_metadata.pt", str(tmp_path), logger, indent_level=2)
     torch_load.assert_called_once_with(returned_path, weights_only=True)

@@ -1,7 +1,9 @@
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 
@@ -80,6 +82,17 @@ def test_get_feature_ranges_rejects_a_clock_without_features(monkeypatch):
 
     with pytest.raises(ValueError, match="horvath2013"):
         get_feature_ranges("horvath2013")
+
+
+@pytest.mark.parametrize("features", [[], ["cg00000029", "female", "cg00000029"]])
+def test_get_feature_ranges_preserves_schema_and_feature_order(monkeypatch, features):
+    units = ["beta value", None, "custom"] if features else []
+    model = SimpleNamespace(features=iter(features), metadata={"data_type": "DNA methylation"}, feature_units=units)
+    monkeypatch.setattr("pyaging.predict.load_clock", lambda *args, **kwargs: model)
+
+    records = resolve_feature_ranges(features, "DNA methylation", units)
+    expected = pd.DataFrame.from_records(records, columns=["feature", "unit", "low", "high"])
+    pd.testing.assert_frame_equal(get_feature_ranges("example"), expected, check_dtype=bool(features))
 
 
 def _local_clock(monkeypatch, clock_name):

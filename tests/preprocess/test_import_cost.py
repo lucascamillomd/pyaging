@@ -1,10 +1,22 @@
-"""scikit-learn is only needed for mean/median/constant imputation, so importing pyaging must not load it."""
+"""Check dependency loading in fresh interpreters, independent of test collection."""
 
 import subprocess
 import sys
 
 
-def test_import_pyaging_does_not_import_sklearn():
-    code = "import sys, pyaging; print(sorted(m for m in sys.modules if m.split('.')[0] == 'sklearn'))"
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
-    assert result.stdout.strip() == "[]"
+def test_dependencies_load_on_first_use():
+    code = """
+import sys
+import pyaging as pya
+
+assert {"pp", "pred", "predict", "preprocess"} <= set(dir(pya))
+assert {"anndata", "torch", "numpy", "sklearn", "huggingface_hub"}.isdisjoint(sys.modules)
+assert callable(pya.data.download_example_data)
+assert {"anndata", "torch", "sklearn"}.isdisjoint(sys.modules)
+assert pya.pp is pya.preprocess
+assert {"torch", "sklearn"}.isdisjoint(sys.modules)
+assert pya.pred is pya.predict
+assert callable(pya.pred.predict_age)
+assert "sklearn" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)

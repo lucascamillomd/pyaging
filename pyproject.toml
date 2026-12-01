@@ -95,6 +95,9 @@ dev = [
 [tool.hatch.version]
 path = "src/pyaging/__init__.py"
 
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/pyaging/__init__.py" }]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyaging"]
 

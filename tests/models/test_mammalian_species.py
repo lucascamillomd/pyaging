@@ -67,6 +67,18 @@ def test_one_hot_species_selects_its_own_life_history(model_class):
 
 
 @pytest.mark.parametrize("model_class", SPECIES_CLASSES)
+def test_missing_indicator_cannot_override_a_named_species(model_class):
+    model = _model(model_class)
+    x = _input(model_class, [9, 5])
+    expected = model(x)
+    x[:, 2 + 1111] = torch.nan
+    torch.testing.assert_close(model(x), expected, rtol=0, atol=0)
+    x[0, 2 + 9] = 0
+    with pytest.raises(ValueError, match=r"1 sample\(s\) have no species set"):
+        model(x)
+
+
+@pytest.mark.parametrize("model_class", SPECIES_CLASSES)
 def test_positive_species_scores_need_not_be_exactly_one_hot(model_class):
     # The gold-standard suite feeds every column a positive random value; the
     # largest indicator keeps selecting the species, as before.

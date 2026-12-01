@@ -169,6 +169,8 @@ def df_to_adata(
     imputer_strategy : str, optional
         The strategy for imputing missing values in 'df'. Supported strategies include 'mean',
         'median', 'constant' (0 values), and 'knn'. Defaults to 'knn'.
+        Missing per-sample ``age`` and ``female`` values are preserved for clocks
+        that require these covariates.
 
     verbose: bool
         Whether to show the progress display and warnings. Animated in
@@ -240,7 +242,7 @@ def df_to_adata(
             missing = " · no missing values"
         else:
             shown = f"{missing_pct:.2f}%" if missing_pct >= 0.01 else "<0.01%"
-            missing = f" · {shown} missing values imputed"
+            missing = f" · {shown} input values missing"
         step.done(f"AnnData: {adata.n_obs} samples × {adata.n_vars} features{missing}")
 
     return adata

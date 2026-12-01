@@ -297,6 +297,18 @@ def test_nan_covariate_is_not_filled_and_its_sample_predicts_nan():
     assert np.isnan(predictions[1])
 
 
+def test_dataframe_imputation_preserves_unknown_age_through_prediction(monkeypatch):
+    model = _WeightedClock(["a", "age"], reference_values=[0.0, 65.0])
+    _use_model(monkeypatch, model)
+    frame = pd.DataFrame({"a": [1.0, 2.0], "age": [30.0, np.nan]}, index=["known", "unknown"])
+    adata = pya.pp.df_to_adata(frame, verbose=False)
+
+    with pytest.warns(UserWarning, match="unknown"):
+        pya.pred.predict_age(adata, "weighted", verbose=False)
+
+    np.testing.assert_array_equal(adata.obs["weighted"], [301.0, np.nan])
+
+
 def test_clock_validation_runs_before_the_generic_covariate_check(monkeypatch):
     model = _WeightedClock(["a", "age"])
     model.validate_inputs = Mock(side_effect=ValueError("the clock's own message"))
