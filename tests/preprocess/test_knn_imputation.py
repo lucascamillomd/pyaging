@@ -135,6 +135,16 @@ def test_knn_breaks_exact_distance_ties_by_lower_sample_index():
     assert result[0, 1] == pytest.approx(np.mean([10.0, 20.0, 30.0, 40.0, 50.0]))
 
 
+@pytest.mark.parametrize("offset", [1e9, -1e9])
+def test_knn_preserves_nearest_donors_with_large_feature_offsets(offset):
+    # The last donor is closest. Cancellation in x² + y² − 2xy can instead
+    # make every donor appear tied and select the first five.
+    X = np.array([[0.0, np.nan]] + [[i, i] for i in range(6, 0, -1)])
+    expected = _impute(X)
+    X[:, 0] += offset
+    np.testing.assert_array_equal(_impute(X)[:, 1], expected[:, 1])
+
+
 def test_knn_does_not_modify_the_input_array():
     X = _random_missing(10, 20, 0.2, seed=13)
     original = X.copy()

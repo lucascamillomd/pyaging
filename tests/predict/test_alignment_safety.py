@@ -75,6 +75,46 @@ def test_nan_cells_in_supplied_columns_use_finite_reference_values():
     assert adata.uns["weighted_missing_features"] == []
 
 
+@pytest.mark.parametrize("dtype", [int, float])
+def test_masked_values_follow_nan_policy_without_exposing_hidden_data(monkeypatch, dtype):
+    model = _WeightedClock(["a", "age", "b"], reference_values=[7.0, 50.0, 8.0])
+    _use_model(monkeypatch, model)
+    values = np.ma.array([[42, 1, 30], [2, 3, 40]], dtype=dtype, mask=[[True, False, False], [False, False, True]])
+    adata = anndata.AnnData(values, var=pd.DataFrame(index=["a", "b", "age"]))
+
+    with pytest.warns(UserWarning) as caught:
+        pya.pred.predict_age(adata, "weighted", clean=False, verbose=False)
+
+    assert any("1 NaN value" in message for message in _our_warnings(caught))
+    np.testing.assert_array_equal(adata.obsm["X_weighted"], [[7, 30, 1], [2, np.nan, 3]])
+    np.testing.assert_array_equal(adata.obs["weighted"], [407, np.nan])
+    assert adata.uns["weighted_percent_nan_values"] == pytest.approx(100 / 3)
+    assert adata.X.data[0, 0] == 42 and adata.X.mask[0, 0]
+
+
+def test_nan_warning_as_error_does_not_publish_partial_alignment():
+    adata = _adata([[1, np.nan]], ["a", "b"])
+    model = _WeightedClock(["a", "b"], reference_values=[10, 20])
+    with warnings.catch_warnings(), pytest.raises(UserWarning, match="1 NaN value"):
+        warnings.simplefilter("error", UserWarning)
+        check_features_in_adata(adata, model, RecordingLogger())
+    assert not adata.obsm
+    assert not adata.uns
+
+
+def test_masked_view_cannot_silently_expose_hidden_values(monkeypatch):
+    values = np.ma.array([[1, 2], [3, 4]], mask=[[True, False], [False, False]])
+    parent = anndata.AnnData(values, var=pd.DataFrame(index=["a", "b"]))
+    view = parent[[1, 0], :]
+    load = _use_model(monkeypatch, _WeightedClock(["a", "b"]))
+    with pytest.raises(ValueError, match="masked AnnData view"):
+        pya.pred.predict_age(view, "weighted", verbose=False)
+
+    load.assert_not_called()
+    assert view.is_view
+    assert parent.X.mask[0, 0]
+
+
 def test_nan_cells_fall_back_to_packaged_medians_and_otherwise_stay_nan(monkeypatch):
     monkeypatch.setattr(_pred_utils, "_load_dnam_feature_medians", lambda: {"cg00000001": 0.6, "cg00000002": 0.7})
     model = _WeightedClock(
@@ -344,6 +384,38 @@ def test_failed_clock_removes_its_matrix_and_keeps_earlier_results(monkeypatch):
 
     np.testing.assert_array_equal(adata.obs["first"], [1.0, 2.0])
     assert list(adata.obsm) == ["X_first"]
+    assert not any(key.startswith("second_") for key in adata.uns)
+
+
+def test_failed_repeat_prediction_preserves_the_last_completed_alignment(monkeypatch):
+    first = _WeightedClock(["a", "b"], reference_values=[1.0, 2.0])
+    _use_model(monkeypatch, first)
+    adata = _adata([[1.0], [2.0]], ["a"])
+    pya.pred.predict_age(adata, "weighted", clean=False, verbose=False)
+    second = _WeightedClock(["a"])
+    second.forward = Mock(side_effect=RuntimeError("model failure"))
+    _use_model(monkeypatch, second)
+
+    with pytest.raises(RuntimeError, match="model failure"):
+        pya.pred.predict_age(adata, "weighted", verbose=False)
+
+    np.testing.assert_array_equal(adata.obs["weighted"], [21, 22])
+    np.testing.assert_array_equal(adata.obsm["X_weighted"], [[1, 2], [2, 2]])
+    assert adata.uns["weighted_missing_features"] == ["b"]
+    assert adata.uns["weighted_percent_na"] == 50.0
+    np.testing.assert_array_equal(adata.uns["weighted_supplied_features_mask"], [True, False])
+
+
+def test_mis_shaped_outputs_cannot_be_flattened_into_other_samples(monkeypatch):
+    model = _WeightedClock(["a"])
+    model.forward = Mock(return_value=torch.ones((2, 2)))
+    _use_model(monkeypatch, model)
+    adata = _adata([[1], [2], [3], [4]], ["a"])
+    with pytest.raises(ValueError, match="one prediction per sample"):
+        pya.pred.predict_age(adata, "weighted", verbose=False)
+    assert "weighted" not in adata.obs
+    assert not adata.obsm
+    assert not adata.uns
 
 
 # 5. Backed and empty X
@@ -361,6 +433,18 @@ def test_backed_input_with_unsorted_feature_positions_matches_in_memory(monkeypa
     try:
         pya.pred.predict_age(backed, "weighted", verbose=False)
         np.testing.assert_array_equal(backed.obs["weighted"], [321.0, 654.0])
+    finally:
+        backed.file.close()
+
+
+def test_backed_input_can_supply_a_repeated_model_feature(tmp_path):
+    model = _WeightedClock(["a", "b", "a"])
+    path = tmp_path / "cohort.h5ad"
+    _adata([[1, 2], [3, 4]], ["b", "a"]).write_h5ad(path)
+    backed = anndata.read_h5ad(path, backed="r")
+    try:
+        check_features_in_adata(backed, model, RecordingLogger())
+        np.testing.assert_array_equal(backed.obsm["X_weighted"], [[2, 1, 2], [4, 3, 4]])
     finally:
         backed.file.close()
 

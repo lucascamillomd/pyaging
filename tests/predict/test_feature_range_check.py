@@ -171,6 +171,24 @@ def test_sentinel_reference_values_for_missing_features_are_not_reported():
     assert warnings == []
 
 
+@pytest.mark.parametrize("dtype", [float, object])
+def test_filled_nan_cells_are_excluded_from_range_counts_and_extrema(dtype):
+    model = _FakeModel(["cg1", "cg2", "cg3", "absent"], "DNA methylation", reference_values=[-1, -1, 0.4, -1])
+    adata = anndata.AnnData(
+        np.array([[np.nan, np.nan, 0.3, 1], [1.5, -1.0, np.nan, 2]], dtype=dtype),
+        var=pd.DataFrame(index=["cg3", "cg2", "cg1", "unused"]),
+    )
+    logger = RecordingLogger()
+    with pytest.warns(UserWarning, match="3 NaN"):
+        check_features_in_adata(adata, model, RecordingLogger())
+    check_feature_ranges(adata, model, logger)
+
+    assert "2 of 3 supplied features" in logger.warnings[0]
+    assert "cg2: 100.00%" in logger.warnings[1] and "observed -1 to -1" in logger.warnings[1]
+    assert "cg3: 100.00%" in logger.warnings[2] and "observed 1.5 to 1.5" in logger.warnings[2]
+    np.testing.assert_array_equal(adata.obsm["X_fakeclock"], [[0.3, -1, 0.4, -1], [-1, -1, 1.5, -1]])
+
+
 def test_an_out_of_range_value_in_a_supplied_column_is_still_reported():
     """The counterpart: scoping to supplied columns must not silence a real unit error."""
     features = [f"cg{index}" for index in range(10)]

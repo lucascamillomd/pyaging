@@ -137,6 +137,23 @@ def test_bookkeeping_reflects_the_transformed_gene_set(monkeypatch, fake_transfo
     )
 
 
+def test_range_warnings_use_prepared_values_before_filling(monkeypatch):
+    frame = TRANSFORMED.assign(**{"101": [np.nan, -2.0, 1.0], "102": [np.nan, 1.0, 2.0]})
+    monkeypatch.setitem(_pred_utils.COHORT_TRANSFORMS, "fake", lambda *args, **kwargs: frame)
+    model = _stub_clock("cohort", ["101", "102", "103"], reference_values=[-1, -1, -1])
+    _patch_clocks(monkeypatch, [model])
+    messages = []
+    monkeypatch.setattr(
+        "pyaging.predict._pred.ClockRunDisplay.warn", lambda self, name, message: messages.append(message)
+    )
+
+    with pytest.warns(UserWarning, match="2 NaN"):
+        pya.pred.predict_age(_raw_adata(), "cohort", verbose=True)
+
+    assert any("1 of 3 supplied features" in message for message in messages)
+    assert any("101: 50.00%" in message and "observed -2 to 1" in message for message in messages)
+
+
 def test_a_reordered_frame_is_realigned_to_obs_names(monkeypatch):
     # The matrix is filled positionally, so a transform that returns the cohort
     # in another order must be matched back by label, not trusted row by row.

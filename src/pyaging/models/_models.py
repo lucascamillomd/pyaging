@@ -179,9 +179,8 @@ class BiTAge(pyagingModel):
         return x
 
 
-class CamilloH3K27ac(pyagingModel):
-    def __init__(self):
-        super().__init__()
+class LinearReferenceClock(pyagingModel):
+    """Linear clocks that fill NaNs from finite reference values and apply no output transform."""
 
     def preprocess(self, x):
         if self.reference_values is None:
@@ -190,180 +189,56 @@ class CamilloH3K27ac(pyagingModel):
             reference = self.reference_values.to(device=x.device, dtype=x.dtype)
         else:
             reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
+        # Alignment leaves supplied NaNs unfilled when it has no finite fallback.
+        reference = torch.nan_to_num(reference, nan=torch.nan, posinf=torch.nan, neginf=torch.nan)
         return torch.where(torch.isnan(x), reference, x)
 
     def postprocess(self, x):
         return x
 
 
-class CamilloH3K27me3(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class CamilloH3K27ac(LinearReferenceClock):
+    pass
 
 
-class CamilloH3K36me3(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class CamilloH3K27me3(LinearReferenceClock):
+    pass
 
 
-class CamilloH3K4me1(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class CamilloH3K36me3(LinearReferenceClock):
+    pass
 
 
-class CamilloH3K4me3(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class CamilloH3K4me1(LinearReferenceClock):
+    pass
 
 
-class CamilloH3K9ac(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class CamilloH3K4me3(LinearReferenceClock):
+    pass
 
 
-class CamilloH3K9me3(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class CamilloH3K9ac(LinearReferenceClock):
+    pass
 
 
-class CamilloPanHistone(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class CamilloH3K9me3(LinearReferenceClock):
+    pass
 
 
-class DNAmPhenoAge(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class CamilloPanHistone(LinearReferenceClock):
+    pass
 
 
-class DNAmTL(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class DNAmPhenoAge(LinearReferenceClock):
+    pass
 
 
-class DNAmIC(pyagingModel):
-    def __init__(self):
-        super().__init__()
+class DNAmTL(LinearReferenceClock):
+    pass
 
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
 
-    def postprocess(self, x):
-        return x
+class DNAmIC(LinearReferenceClock):
+    pass
 
 
 class DunedinPACE(pyagingModel):
@@ -389,38 +264,12 @@ class DunedinPACE(pyagingModel):
         return x
 
 
-class ENCen100(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class ENCen100(LinearReferenceClock):
+    pass
 
 
-class ENCen40(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class ENCen40(LinearReferenceClock):
+    pass
 
 
 class Han(pyagingModel):
@@ -434,21 +283,8 @@ class Han(pyagingModel):
         return _inverse_age_transform(x)
 
 
-class Hannum(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class Hannum(LinearReferenceClock):
+    pass
 
 
 class Horvath2013(pyagingModel):
@@ -484,21 +320,8 @@ class HypoClock(pyagingModel):
         return 1 - x
 
 
-class HRSInCHPhenoAge(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class HRSInCHPhenoAge(LinearReferenceClock):
+    pass
 
 
 class HomeostaticDysregulation(pyagingModel):
@@ -576,89 +399,24 @@ class KDMAge(pyagingModel):
         return torch.where(female == 1, estimate("female"), estimate("male")).unsqueeze(-1)
 
 
-class Knight(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class Knight(LinearReferenceClock):
+    pass
 
 
-class LeeControl(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class LeeControl(LinearReferenceClock):
+    pass
 
 
-class LeeRefinedRobust(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class LeeRefinedRobust(LinearReferenceClock):
+    pass
 
 
-class LeeRobust(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class LeeRobust(LinearReferenceClock):
+    pass
 
 
-class Lin(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class Lin(LinearReferenceClock):
+    pass
 
 
 class LinAge2(pyagingModel):
@@ -1103,57 +861,25 @@ class Meer(pyagingModel):
         return x / 30.5
 
 
-class OcampoATAC1(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
+class _OcampoATAC(pyagingModel):
     def preprocess(self, x):
-        """
-        Normalize a PyTorch tensor of counts to TPM (Transcripts Per Million) then
-        transforms with log1p.
-        """
-
-        lengths = torch.tensor(self.preprocess_dependencies[0], device=x.device, dtype=x.dtype)
-
-        # Normalize by length
-        tpm = 1000 * (x / lengths.unsqueeze(0))
-
-        # Scale to TPM (Transcripts Per Million)
-        tpm = 1e6 * (tpm / tpm.sum(dim=1, keepdim=True))
-
-        # Apply log1p transformation
-        tpm_log1p = torch.log1p(tpm)
-
-        return tpm_log1p[:, self.preprocess_dependencies[1]]
+        """Compute log1p TPM for the selected peaks using the full sample's normalization factor."""
+        lengths, selected = self.preprocess_dependencies
+        lengths = torch.as_tensor(lengths, device=x.device, dtype=x.dtype)
+        rates = (x / lengths).mul_(1000)
+        total = rates.sum(dim=1, keepdim=True)
+        return torch.log1p(1e6 * (rates[:, selected] / total))
 
     def postprocess(self, x):
         return x
 
 
-class OcampoATAC2(pyagingModel):
-    def __init__(self):
-        super().__init__()
+class OcampoATAC1(_OcampoATAC):
+    pass
 
-    def preprocess(self, x):
-        """
-        Normalize a PyTorch tensor of counts to TPM (Transcripts Per Million) then
-        transforms with log1p.
-        """
-        lengths = torch.tensor(self.preprocess_dependencies[0], device=x.device, dtype=x.dtype)
 
-        # Normalize by length
-        tpm = 1000 * (x / lengths.unsqueeze(0))
-
-        # Scale to TPM (Transcripts Per Million)
-        tpm = 1e6 * (tpm / tpm.sum(dim=1, keepdim=True))
-
-        # Apply log1p transformation
-        tpm_log1p = torch.log1p(tpm)
-
-        return tpm_log1p[:, self.preprocess_dependencies[1]]
-
-    def postprocess(self, x):
-        return x
+class OcampoATAC2(_OcampoATAC):
+    pass
 
 
 class PCDNAmTL(pyagingModel):
@@ -1743,21 +1469,8 @@ class PhenoAgeSaoPaulo(pyagingModel):
         return mortality_to_phenoage_saopaulo(x, m_n, m_d, ba_n, ba_d, ba_i)
 
 
-class RepliTali(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class RepliTali(LinearReferenceClock):
+    pass
 
 
 class SkinAndBlood(pyagingModel):
@@ -1810,21 +1523,8 @@ class Stubbs(pyagingModel):
         return age
 
 
-class Thompson(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class Thompson(LinearReferenceClock):
+    pass
 
 
 class ZhangBLUP(pyagingModel):
@@ -1869,21 +1569,8 @@ class ZhangEN(pyagingModel):
         return x
 
 
-class ZhangMortality(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class ZhangMortality(LinearReferenceClock):
+    pass
 
 
 class GrimAge(pyagingModel):
@@ -2039,55 +1726,16 @@ class GrimAge2(pyagingModel):
         return x
 
 
-class YingCausAge(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class YingCausAge(LinearReferenceClock):
+    pass
 
 
-class YingDamAge(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class YingDamAge(LinearReferenceClock):
+    pass
 
 
-class YingAdaptAge(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class YingAdaptAge(LinearReferenceClock):
+    pass
 
 
 class DNAmFitAge(pyagingModel):
@@ -2197,55 +1845,16 @@ class DNAmFitAgeGrip(_DNAmFitAgeSexGated):
     pass
 
 
-class StocH(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class StocH(LinearReferenceClock):
+    pass
 
 
-class StocZ(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class StocZ(LinearReferenceClock):
+    pass
 
 
-class StocP(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class StocP(LinearReferenceClock):
+    pass
 
 
 class stemTOC(pyagingModel):
@@ -2309,38 +1918,12 @@ class epiTOC2(pyagingModel):
         return x
 
 
-class RetroelementAgeV1(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class RetroelementAgeV1(LinearReferenceClock):
+    pass
 
 
-class RetroelementAgeV2(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class RetroelementAgeV2(LinearReferenceClock):
+    pass
 
 
 class IntrinClock(pyagingModel):
@@ -2354,55 +1937,16 @@ class IntrinClock(pyagingModel):
         return _inverse_age_transform(x)
 
 
-class ABEC(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class ABEC(LinearReferenceClock):
+    pass
 
 
-class eABEC(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class eABEC(LinearReferenceClock):
+    pass
 
 
-class cABEC(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class cABEC(LinearReferenceClock):
+    pass
 
 
 class PipekElasticNet(pyagingModel):
@@ -2438,191 +1982,48 @@ class PipekRetrainedH(pyagingModel):
         return _inverse_age_transform(x)
 
 
-class GrimAge2ADM(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class GrimAge2ADM(LinearReferenceClock):
+    pass
 
 
-class GrimAge2B2M(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class GrimAge2B2M(LinearReferenceClock):
+    pass
 
 
-class GrimAge2CystatinC(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class GrimAge2CystatinC(LinearReferenceClock):
+    pass
 
 
-class GrimAge2GDF15(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class GrimAge2GDF15(LinearReferenceClock):
+    pass
 
 
-class GrimAge2Leptin(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class GrimAge2Leptin(LinearReferenceClock):
+    pass
 
 
-class GrimAge2PackYrs(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class GrimAge2PackYrs(LinearReferenceClock):
+    pass
 
 
-class GrimAge2PAI1(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class GrimAge2PAI1(LinearReferenceClock):
+    pass
 
 
-class GrimAge2TIMP1(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class GrimAge2TIMP1(LinearReferenceClock):
+    pass
 
 
-class GrimAge2LogA1C(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class GrimAge2LogA1C(LinearReferenceClock):
+    pass
 
 
-class GrimAge2LogCRP(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class GrimAge2LogCRP(LinearReferenceClock):
+    pass
 
 
-class DNAmFitAgeVO2Max(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class DNAmFitAgeVO2Max(LinearReferenceClock):
+    pass
 
 
 class CpGPTGrimAge3(pyagingModel):
@@ -2710,38 +2111,12 @@ class CpGPTPCGrimAge3(pyagingModel):
         return x
 
 
-class EnsembleAgeStatic(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class EnsembleAgeStatic(LinearReferenceClock):
+    pass
 
 
-class EnsembleAgeStaticTop(pyagingModel):
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
+class EnsembleAgeStaticTop(LinearReferenceClock):
+    pass
 
 
 class SystemsAgeBase(pyagingModel):
@@ -2950,28 +2325,6 @@ class SystemsAge(SystemsAgeBase):
     def __init__(self):
         super().__init__()
         self.prediction_index = -1
-
-
-class LinearReferenceClock(pyagingModel):
-    """
-    Base class for linear methylation clocks that impute missing features
-    from reference_values (when provided) and apply no output transform.
-    """
-
-    def __init__(self):
-        super().__init__()
-
-    def preprocess(self, x):
-        if self.reference_values is None:
-            return x
-        if isinstance(self.reference_values, torch.Tensor):
-            reference = self.reference_values.to(device=x.device, dtype=x.dtype)
-        else:
-            reference = torch.tensor(self.reference_values, device=x.device, dtype=x.dtype)
-        return torch.where(torch.isnan(x), reference, x)
-
-    def postprocess(self, x):
-        return x
 
 
 class VidalBralo(LinearReferenceClock):

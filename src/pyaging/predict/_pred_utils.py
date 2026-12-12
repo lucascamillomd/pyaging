@@ -1,3 +1,4 @@
+import gc
 import gzip
 import json
 import os
@@ -19,8 +20,6 @@ try:
     CUPY_AVAILABLE = cp.cuda.is_available()
 except Exception:
     CUPY_AVAILABLE = False
-
-import gc
 
 from ..models._base_models import pyagingModel
 from ..preprocess._preprocess_utils import _REQUIRED_COVARIATES
@@ -117,12 +116,9 @@ def load_clock(
 
     # Direct user call: run under the display instead of a plumbed logger.
     # Imported here to avoid a predict <-> logger import cycle.
-    from ..logger._live import live_step, quiet_hf_bars
+    from ..logger._live import live_step
 
-    with (
-        quiet_hf_bars(verbose),
-        live_step(f"loading {clock_name}", verbose) as (step, pipeline_logger),
-    ):
+    with live_step(f"loading {clock_name}", verbose) as (step, pipeline_logger):
         model = _load_clock_impl(clock_name, device, dir, pipeline_logger, indent_level)
         step.done(f"{clock_name} ready on {device}")
     return model
@@ -155,6 +151,15 @@ def _load_clock_impl(clock_name: str, device: str, dir: str, logger, indent_leve
     return clock
 
 
+def _check_masked_view(adata):
+    # AnnData exposes the underlying numbers of a masked array as an
+    # unmasked ArrayView and discards its mask on the first write to obsm.
+    if adata.is_view and not adata.isbacked and np.ma.is_masked(getattr(adata.X, "base", None)):
+        raise ValueError(
+            "A masked AnnData view loses its mask on write. Replace masked entries with NaN before slicing."
+        )
+
+
 @progress("Check features in adata")
 def check_features_in_adata(
     adata: anndata.AnnData,
@@ -163,13 +168,12 @@ def check_features_in_adata(
     indent_level: int = 2,
 ) -> None:
     """
-    Verifies if all required features are present in an AnnData object and adds missing features.
+    Align input features in model order under ``adata.obsm["X_{clock_name}"]``.
 
-    This function checks an AnnData object (commonly used in single-cell analysis) to ensure
-    that it contains all the necessary features specified in the 'features' list inside the model.
-    If any features are missing, they are added to the AnnData object with a default value of 0 or
-    with a reference value if given. This is crucial for downstream analyses where the presence of
-    all specified features is assumed.
+    Absent columns use the clock's reference vector when available. Otherwise
+    eligible human DNA methylation clocks use packaged CpG medians where
+    available, and all remaining absent features use zero. The input matrix
+    and feature names are unchanged.
 
     Parameters
     ----------
@@ -191,25 +195,16 @@ def check_features_in_adata(
     Returns
     -------
     None
-        The AnnData object is updated in place; missing features are added with a default
-        value of 0 (or reference value if provided).
+        The aligned matrix and missing-feature summaries are stored in place.
 
     Notes
     -----
-    This function is particularly useful in preprocessing steps where the consistency of
-    data structure across different datasets is crucial. The function modifies the AnnData
-    object if there are missing features and logs detailed information about these modifications.
-
-    The added features are initialized with zeros. This approach, while providing completeness,
-    may introduce biases if not accounted for in downstream analyses. If reference values are
-    provided, then they are used instead of zeros.
-
     Alongside the missing-feature bookkeeping the function records a boolean mask of the columns
     that came from the input, under ``.uns["{clock_name}_supplied_features_mask"]``. Substituted
     values are the pipeline's own, so :func:`check_feature_ranges` uses the mask to judge only
     what the user actually supplied.
 
-    A NaN inside a supplied column gets the same per-feature fallback as an absent column, except
+    Masked entries are treated as NaN. A NaN gets the same fallback as an absent column, except
     that there is no zero: without a finite reference or packaged CpG median the cell stays NaN.
     Clocks with ``handles_nan = True`` receive their NaN cells untouched. The share of NaN cells
     among the supplied columns is recorded under ``.uns["{clock_name}_percent_nan_values"]`` and
@@ -223,11 +218,11 @@ def check_features_in_adata(
 
     Examples
     --------
-    >>> updated_adata = check_features_in_adata(adata, bitage, ["gene1", "gene2"], logger)
-    >>> updated_adata.var_names
-    Index(['gene1', 'gene2', ...], dtype='object')
+    >>> check_features_in_adata(adata, bitage, logger)
+    >>> matrix = adata.obsm["X_bitage"]
 
     """
+    _check_masked_view(adata)
     _align_features_into_obsm(adata, model, adata.X, adata.var_names, logger, indent_level)
 
 
@@ -337,18 +332,44 @@ def _nan_cell_fallbacks(model, features: np.ndarray, positions: np.ndarray) -> n
     return values
 
 
-def _nan_column_positions(values: np.ndarray) -> np.ndarray:
-    """Positions of the columns of ``values`` that hold at least one NaN.
+# Bound the width of temporary copies when gathering or inspecting large assays.
+_SCAN_BLOCK_COLUMNS = 4096
 
-    Column sums propagate NaN without a boolean copy of the whole matrix, so a
-    complete input costs one pass; only flagged columns are then inspected,
-    which also clears columns whose sum is NaN only because of ``inf - inf``.
-    """
-    if not np.issubdtype(values.dtype, np.floating):
-        return np.empty(0, dtype=np.intp)
-    with np.errstate(invalid="ignore", over="ignore"):
-        candidates = np.flatnonzero(np.isnan(values.sum(axis=0)))
-    return candidates[np.isnan(values[:, candidates]).any(axis=0)]
+
+def _read_columns(source, indices):
+    """Gather just the requested columns, preserving model order and missing data."""
+    if indices.size and np.array_equal(indices, np.arange(indices[0], indices[0] + indices.size)):
+        values = source[:, indices[0] : indices[0] + indices.size]
+    elif (
+        isinstance(source, np.ndarray) or sparse.issparse(source) or (CUPY_AVAILABLE and isinstance(source, cp.ndarray))
+    ):
+        values = source[:, indices]
+    else:
+        # Backed HDF5 datasets require increasing, unique column indices.
+        unique, inverse = np.unique(indices, return_inverse=True)
+        values = source[:, unique][:, inverse]
+    if sparse.issparse(values):
+        return values.toarray()
+    if CUPY_AVAILABLE and isinstance(values, cp.ndarray):
+        values = cp.asnumpy(values)
+    if np.ma.isMaskedArray(values):
+        return values.astype(float, copy=False).filled(np.nan)
+    return np.asarray(values)
+
+
+def _copy_supplied_columns(matrix, source, positions, indices):
+    if getattr(source, "format", None) == "csr":
+        # Column blocks would reread every compressed row for each block on
+        # disk. Slice rows first, then densify only the selected features.
+        rows_per_block = max(1, (1 << 21) // positions.size)
+        for start in range(0, matrix.shape[0], rows_per_block):
+            rows = slice(start, start + rows_per_block)
+            selected = source[rows, indices] if sparse.issparse(source) else source[rows, :][:, indices]
+            matrix[rows, positions] = selected.toarray()
+    else:
+        for start in range(0, positions.size, _SCAN_BLOCK_COLUMNS):
+            block = slice(start, start + _SCAN_BLOCK_COLUMNS)
+            matrix[:, positions[block]] = _read_columns(source, indices[block])
 
 
 def _missing_covariates_message(adata, clock_name: str, covariates: list) -> str:
@@ -388,20 +409,19 @@ def _align_features_into_obsm(adata, model, source_values, source_features, logg
     # Find indices of matching features among the source's own feature names
     # pandas retains the index's lookup engine, so another clock can reuse it
     # instead of rebuilding a Python dictionary over every input feature.
-    model_feature_indices = source_features.get_indexer(model.features)
-
+    feature_names = np.asarray(model.features, dtype=object)
+    model_feature_indices = source_features.get_indexer(feature_names)
     missing_features_mask = model_feature_indices == -1
-    feature_names = np.array(model.features)
     missing_features = feature_names[missing_features_mask].tolist()
     num_missing_features = len(missing_features)
     percent_missing = 100 * num_missing_features / len(model.features)
 
-    if percent_missing == 100:
+    if num_missing_features == len(feature_names):
         message = (
             f"Every single feature out of {len(model.features)} features "
             f"is missing. Please double check the features in the adata object"
             f" actually contain the clock features such as "
-            f"{missing_features[: np.min([3, num_missing_features])]}, etc."
+            f"{missing_features[:3]}, etc."
         )
         logger.error(message, indent_level=3)
         raise NameError(message)
@@ -417,35 +437,8 @@ def _align_features_into_obsm(adata, model, source_values, source_features, logg
     matrix = np.empty((adata.n_obs, len(model.features)), order="F")
 
     existing_features_mask = ~missing_features_mask
-    # Read the source in increasing column order, which backed (on-disk)
-    # matrices require, and write each column straight to its model position.
     supplied_positions = np.flatnonzero(existing_features_mask)
-    read_order = np.argsort(model_feature_indices[supplied_positions], kind="stable")
-    supplied_positions = supplied_positions[read_order]
-    supplied_values = source_values[:, model_feature_indices[supplied_positions]]
-    if sparse.issparse(supplied_values):
-        supplied_values = supplied_values.toarray()
-    elif CUPY_AVAILABLE and isinstance(supplied_values, cp.ndarray):
-        supplied_values = cp.asnumpy(supplied_values)
-    supplied_values = np.asarray(supplied_values)
-    matrix[:, supplied_positions] = supplied_values
-
-    nan_columns = _nan_column_positions(supplied_values)
-    nan_cells = np.isnan(supplied_values[:, nan_columns])
-    del supplied_values
-    nan_positions = supplied_positions[nan_columns]
-    nan_features = feature_names[nan_positions]
-    no_data_rows = np.zeros(adata.n_obs, dtype=bool)
-    if nan_columns.size == supplied_positions.size:
-        no_data_rows |= nan_cells.all(axis=1)
-    no_data_rows |= nan_cells[:, np.isin(nan_features, list(_REQUIRED_COVARIATES))].any(axis=1)
-    filled_count = 0
-    if nan_columns.size and getattr(model, "handles_nan", False) is not True:
-        fallbacks = _nan_cell_fallbacks(model, nan_features, nan_positions)
-        fill = nan_cells & ~no_data_rows[:, None] & ~np.isnan(fallbacks)
-        filled_count = int(fill.sum())
-        if filled_count:
-            matrix[:, nan_positions] = np.where(fill, fallbacks, matrix[:, nan_positions])
+    _copy_supplied_columns(matrix, source_values, supplied_positions, model_feature_indices[supplied_positions])
 
     median_count = 0
     if missing_features:
@@ -458,29 +451,38 @@ def _align_features_into_obsm(adata, model, source_values, source_features, logg
             median_count = sum(feature in medians for feature in missing_features)
         matrix[:, missing_features_mask] = fill_values
 
+    # A single boolean mask replaces several full-sized floating-point copies.
+    # Reference entries for absent columns can themselves be NaN.
+    nan_cells = np.isnan(matrix)
+    if missing_features:
+        nan_cells[:, missing_features_mask] = False
     nan_count = int(nan_cells.sum())
-    adata.obsm[f"X_{clock_name}"] = matrix
-    adata.uns[f"{clock_name}_percent_na"] = percent_missing
-    adata.uns[f"{clock_name}_missing_features"] = missing_features
-    # Columns the input carried; check_feature_ranges judges only these.
-    adata.uns[f"{clock_name}_supplied_features_mask"] = existing_features_mask
-    adata.uns[f"{clock_name}_percent_nan_values"] = (
-        100 * nan_count / (adata.n_obs * supplied_positions.size) if nan_count else 0.0
-    )
-
-    # Samples with no usable data are reported, by name, when they are predicted.
-    reported = nan_cells[~no_data_rows]
-    reported_count = int(reported.sum())
+    if nan_count:
+        # Samples without usable data are reported by name during inference.
+        no_data_rows = nan_cells.sum(axis=1) == supplied_positions.size
+        covariates = [i for i, name in enumerate(feature_names) if name in _REQUIRED_COVARIATES]
+        if covariates:
+            no_data_rows |= nan_cells[:, covariates].any(axis=1)
+        nan_cells[no_data_rows] = False
+        reported_count = int(nan_cells.sum())
+    else:
+        reported_count = 0
     if reported_count:
+        nan_positions = np.flatnonzero(nan_cells.any(axis=0))
         message = (
-            f"{clock_name}: {reported_count} NaN value(s) in {int(reported.any(axis=1).sum())} of {adata.n_obs} "
-            f"samples and {int(reported.any(axis=0).sum())} of {supplied_positions.size} supplied features."
+            f"{clock_name}: {reported_count} NaN value(s) in {int(nan_cells.any(axis=1).sum())} of {adata.n_obs} "
+            f"samples and {nan_positions.size} of {supplied_positions.size} supplied features."
         )
         if getattr(model, "handles_nan", False) is True:
             message += " They were left as NaN for the clock, which handles missing values itself."
         else:
+            fallbacks = np.full(len(feature_names), np.nan)
+            fallbacks[nan_positions] = _nan_cell_fallbacks(model, feature_names[nan_positions], nan_positions)
+            nan_cells[:, np.isnan(fallbacks)] = False
+            filled_count = int(nan_cells.sum())
             outcomes = []
             if filled_count:
+                np.copyto(matrix, fallbacks, where=nan_cells)
                 outcomes.append(
                     f"{filled_count} were filled with the fallback used for absent features (a finite reference "
                     "value, else a packaged CpG median)"
@@ -490,10 +492,10 @@ def _align_features_into_obsm(adata, model, source_values, source_features, logg
             message += f" {'; '.join(outcomes)}."
         _warn(logger, message, indent_level + 1)
 
-    if len(missing_features) > 0:
+    if missing_features:
         logger.warning(
             f"{num_missing_features} out of {len(model.features)} features "
-            f"({percent_missing:.2f}%) are missing: {missing_features[: np.min([3, num_missing_features])]}, etc.",
+            f"({percent_missing:.2f}%) are missing: {missing_features[:3]}, etc.",
             indent_level=indent_level + 1,
         )
         if model.reference_values is not None:
@@ -517,6 +519,16 @@ def _align_features_into_obsm(adata, model, source_values, source_features, logg
             "All features are present in adata.var_names.",
             indent_level=indent_level + 1,
         )
+
+    # Warnings may be treated as errors. Publish only a completed alignment.
+    adata.obsm[f"X_{clock_name}"] = matrix
+    adata.uns[f"{clock_name}_percent_na"] = percent_missing
+    adata.uns[f"{clock_name}_missing_features"] = missing_features
+    # Columns the input carried; check_feature_ranges judges only these.
+    adata.uns[f"{clock_name}_supplied_features_mask"] = existing_features_mask
+    adata.uns[f"{clock_name}_percent_nan_values"] = (
+        100 * nan_count / (adata.n_obs * supplied_positions.size) if nan_count else 0.0
+    )
 
 
 _MAX_REPORTED_FEATURES = 5
@@ -546,25 +558,33 @@ def _supplied_columns(adata: anndata.AnnData, model: pyagingModel, n_features: i
     return np.flatnonzero(np.asarray(mask, dtype=bool))
 
 
-# Columns compared per pass. The comparison is vectorised, but a clock with 453,152
-# features against a large cohort would otherwise build a boolean array the size of the
-# whole matrix, so the scan walks the columns in blocks of bounded width.
-_SCAN_BLOCK_COLUMNS = 4096
-
-
-def _find_offenders(matrix: np.ndarray, columns: np.ndarray, low: np.ndarray, high: np.ndarray) -> list:
-    """Return ``(column index, out-of-range count)`` for each offending column.
-
-    NaN compares false against both bounds, so missing values drop out of the
-    count without being tested for separately.
-    """
-    offenders = []
+def _find_offenders(matrix, columns, low, high, original=None):
+    """Count out-of-range features and retain details only for the first few."""
+    total = 0
+    examples = []
     for start in range(0, columns.size, _SCAN_BLOCK_COLUMNS):
         block = columns[start : start + _SCAN_BLOCK_COLUMNS]
-        values = matrix[:, block]
-        counts = ((values < low[block]) | (values > high[block])).sum(axis=0)
-        offenders.extend((int(block[position]), int(counts[position])) for position in np.flatnonzero(counts))
-    return offenders
+        values = _read_columns(matrix, block)
+        outside = (values < low[block]) | (values > high[block])
+        positions = np.flatnonzero(outside.any(axis=0))
+        if original is not None and positions.size:
+            # A filled cell can look like a unit error. Recheck candidates
+            # against their source, where even a genuine -1 is distinguishable
+            # from a sentinel put there by alignment.
+            source, names, features = original
+            candidates = block[positions]
+            indices = names.get_indexer([features[i] for i in candidates])
+            if (indices >= 0).all():
+                block = candidates
+                values = np.asarray(_read_columns(source, indices), dtype=float)
+                outside = (values < low[block]) | (values > high[block])
+                positions = np.flatnonzero(outside.any(axis=0))
+        total += positions.size
+        for position in positions[: _MAX_REPORTED_FEATURES - len(examples)]:
+            column = values[:, position]
+            observed = column[~np.isnan(column)]
+            examples.append((block[position], int(outside[:, position].sum()), observed))
+    return total, examples
 
 
 def _samples_without_data(adata: anndata.AnnData, model: pyagingModel, matrix) -> np.ndarray:
@@ -604,6 +624,8 @@ def check_feature_ranges(
     model: pyagingModel,
     logger,
     indent_level: int = 2,
+    *,
+    source_frame=None,
 ) -> None:
     """
     Warn when input values fall outside a feature's plausible range.
@@ -634,6 +656,10 @@ def check_feature_ranges(
 
     indent_level : int, optional
         The indentation level for the logger, by default 2.
+
+    source_frame : pandas.DataFrame, optional
+        For a clock with a cohort transform, the frame used for alignment.
+        Otherwise the source of observed values is ``adata.X``.
 
     Returns
     -------
@@ -666,21 +692,28 @@ def check_feature_ranges(
     matrix = np.asarray(matrix, dtype=float)
 
     columns = _supplied_columns(adata, model, len(units))
-    offenders = _find_offenders(matrix, columns, low, high)
+    original = None
+    if (
+        adata.uns.get(f"{model.metadata['clock_name']}_percent_nan_values", 0)
+        and getattr(model, "handles_nan", False) is not True
+    ):
+        if source_frame is not None:
+            original = source_frame.to_numpy(), source_frame.columns, model.features
+        elif adata.X is not None:
+            original = adata.X, adata.var_names, model.features
+    total, examples = _find_offenders(matrix, columns, low, high, original)
 
-    if not offenders:
+    if not total:
         logger.info("All feature values are within their expected ranges.", indent_level=indent_level + 1)
         return
 
-    truncated = f" Showing the first {_MAX_REPORTED_FEATURES}." if len(offenders) > _MAX_REPORTED_FEATURES else ""
+    truncated = f" Showing the first {_MAX_REPORTED_FEATURES}." if total > _MAX_REPORTED_FEATURES else ""
     logger.warning(
-        f"{len(offenders)} of {len(columns)} supplied features have values outside their expected range. "
+        f"{total} of {len(columns)} supplied features have values outside their expected range. "
         f"This usually means the data is in different units than the clock expects.{truncated}",
         indent_level=indent_level + 1,
     )
-    for index, count in offenders[:_MAX_REPORTED_FEATURES]:
-        observed = matrix[:, index]
-        observed = observed[~np.isnan(observed)]
+    for index, count, observed in examples:
         unit = f" {units[index]}" if units[index] else ""
         logger.warning(
             f"{model.features[index]}: {100 * count / observed.size:.2f}% of values "
@@ -690,9 +723,11 @@ def check_feature_ranges(
         )
 
 
-def _validate_batch_size(batch_size: int) -> None:
+def _validate_batch_size(batch_size: int) -> int:
     if isinstance(batch_size, bool) or not isinstance(batch_size, Integral) or batch_size <= 0:
         raise ValueError("batch_size must be a positive integer.")
+    # Fixed-width NumPy integers can wrap around in start + batch_size.
+    return int(batch_size)
 
 
 @progress("Predict ages with model")
@@ -705,25 +740,18 @@ def predict_ages_with_model(
     indent_level: int = 2,
     progress_callback=None,
 ) -> torch.Tensor:
-    """
-    Predict biological ages using a trained model and input data.
-
-    This function takes a machine learning model and input data, and returns predictions made by the model.
-    It's primarily used for estimating biological ages based on various biological markers. The function
-    assumes that the model is already trained. A dataloader is used because of possible memory constraints
-    for large datasets.
+    """Predict one value per sample from the aligned clock matrix.
 
     Parameters
     ----------
     adata : anndata.AnnData
-        The AnnData object containing the dataset. Its `.X` attribute is expected to be a matrix where rows
-        correspond to samples and columns correspond to features.
+        The aligned matrix is read from ``adata.obsm["X_{clock_name}"]``.
 
     model : pyagingModel
         The pyagingModel of the aging clock of interest.
 
     device : str
-        Device to move AnnData to during inference. Eithe 'cpu' or 'cuda'.
+        Device for inference batches, either 'cpu' or 'cuda'.
 
     batch_size : int
         Number of samples per prediction batch.
@@ -734,29 +762,21 @@ def predict_ages_with_model(
     indent_level : int, optional
         The indentation level for logging messages, by default 2.
 
+    progress_callback : callable, optional
+        Receives the completed batch count and total number of batches.
+
     Returns
     -------
-    predictions : torch.Tensor
-        An array of predicted ages or biological markers, as returned by the model.
-
-    Notes
-    -----
-    Ensure that the data is preprocessed (e.g., scaled, normalized) as required by the model before
-    passing it to this function. The model should be in evaluation mode if it's a type that has different
-    behavior during training and inference (e.g., PyTorch models).
-
-    The exact nature of the predictions (e.g., age, biological markers) depends on the model being used.
+    torch.Tensor
+        Predictions in input row order. A sample with no usable data receives NaN.
 
     Examples
     --------
-    >>> model = load_pretrained_model()
-    >>> predictions = predict_ages_with_model(model, "cpu", logger)
-    >>> print(predictions[:5])
-    [34.5, 29.3, 47.8, 50.1, 42.6]
-
+    >>> model = load_clock("horvath2013")
+    >>> check_features_in_adata(adata, model, logger)
+    >>> predictions = predict_ages_with_model(adata, model, "cpu", 1024, logger)
     """
-
-    _validate_batch_size(batch_size)
+    batch_size = _validate_batch_size(batch_size)
     if adata.n_obs == 0:
         raise ValueError("Prediction requires at least one sample.")
 
@@ -850,169 +870,41 @@ def predict_ages_with_model(
 def add_pred_ages_and_clock_metadata_adata(
     adata: anndata.AnnData,
     model: pyagingModel,
-    predicted_ages: torch.tensor,
+    predicted_ages: torch.Tensor,
     dir: str,
     logger,
     indent_level: int = 2,
 ) -> None:
+    """Store one prediction per sample in ``.obs`` and independent clock metadata in ``.uns``.
+
+    The legacy ``dir`` argument is accepted for compatibility.
     """
-    Add predicted ages to an AnnData object as a new column in the observation (obs) attribute. Also adds
-    the specific clock metadata to the `uns` attribute of an AnnData object.
-
-    This function appends the predicted ages, obtained from a biological aging clock or similar model, to
-    the AnnData object's `obs` attribute. The predicted ages are added as a new column, named after the
-    clock used to generate these predictions.
-
-    Parameters
-    ----------
-    adata : anndata.AnnData
-        The AnnData object to which the predicted ages will be added. It's a data structure for handling
-        large-scale biological data, like gene expression matrices, commonly used in bioinformatics.
-
-    model : pyagingModel
-        The aging clock from which to get the metadata.
-
-    predicted_ages : torch.tensor
-        A torch tensor of predicted ages corresponding to the samples in the AnnData object. The length
-        of this array should match the number of samples in `adata`.
-
-    dir: str
-        Retained for backward compatibility. Hugging Face files use its standard cache.
-
-    logger : Logger
-        A logger object for logging the progress or relevant information during the operation.
-
-    indent_level : int, optional
-        The indentation level for logging messages, by default 2.
-
-    Returns
-    -------
-    None
-        This function modifies the AnnData object in-place and does not return any value.
-
-    Notes
-    -----
-    It is essential to ensure that the length of `predicted_ages` matches the number of samples in the
-    `adata` object. Mismatch in lengths will lead to errors or misaligned data.
-
-    This function is part of a pipeline that integrates aging clock predictions with the
-    standard data structures used in bioinformatics, facilitating downstream analyses like visualization
-    or statistical testing.
-
-    Examples
-    --------
-    >>> adata = anndata.AnnData(np.random.rand(5, 10))
-    >>> predicted_ages = [25, 30, 35, 40, 45]
-    >>> add_pred_ages_adata(adata, predicted_ages_tensor, clock, "pyaging_data", logger)
-    >>> adata.obs["horvath2013"]
-    0    25
-    1    30
-    2    35
-    3    40
-    4    45
-    Name: horvath2013, dtype: int64
-    >>> adata.uns["horvath2013_metadata"]
-    {'species': 'Homo sapiens', 'data_type': 'methylation', 'citation': 'Horvath, S. (2013)'}
-
-    """
-    predicted_ages = predicted_ages.cpu().detach().numpy().flatten()
-
-    adata.obs[model.metadata["clock_name"]] = predicted_ages
-
-    adata.uns[f"{model.metadata['clock_name']}_metadata"] = deepcopy(model.metadata)
+    name = model.metadata["clock_name"]
+    if predicted_ages.numel() != adata.n_obs or not predicted_ages.ndim or predicted_ages.shape[0] != adata.n_obs:
+        raise ValueError(
+            f"Clock '{name}' must return one prediction per sample, got shape {tuple(predicted_ages.shape)}."
+        )
+    metadata = deepcopy(model.metadata)
+    adata.obs[name] = predicted_ages.detach().cpu().numpy().reshape(-1)
+    adata.uns[f"{name}_metadata"] = metadata
 
 
 def set_torch_device(logger=None, indent_level: int = 1) -> torch.device:
-    """
-    Set and return the PyTorch device based on the availability of CUDA.
-
-    This function checks if CUDA is available in the system and accordingly sets the PyTorch device to
-    either 'cuda' or 'cpu'. If CUDA is available, it utilizes GPU acceleration for PyTorch operations,
-    significantly enhancing computation speed for large datasets. The chosen device is logged for
-    user reference.
-
-    Parameters
-    ----------
-    logger : Logger
-        A logger object for logging the selected device.
-
-    indent_level : int, optional
-        The indentation level for logging messages, by default 1.
-
-    Returns
-    -------
-    torch.device
-        The PyTorch device object set to 'cuda' if CUDA is available, or 'cpu' otherwise.
-
-    Notes
-    -----
-    The function automatically detects the availability of CUDA and makes a decision without user input.
-    This makes it convenient for deploying code on different machines without the need for manual
-    configuration.
-
-    It is important to use the returned device for all PyTorch operations to ensure that they are
-    executed on the correct hardware (CPU or GPU).
-
-    Examples
-    --------
-    >>> logger = pyaging.logger.LoggerManager.gen_logger("example")
-    >>> device = set_torch_device(logger)
-    >>> print(device)
-    device(type='cuda')  # or device(type='cpu') if CUDA is not available
-
-    """
+    """Choose CUDA when available, otherwise CPU, and optionally log the selected device."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if logger is not None:
-        logger.info(f"Using device: {device}", indent_level=2)
+        logger.info(f"Using device: {device}", indent_level=indent_level)
     return device
 
 
 def cleanup_clock_memory(model=None, clock_name=None, dir=None, **kwargs) -> None:
+    """Release local references, collect garbage and clear PyTorch's CUDA cache.
+
+    References held by the caller must be dropped by the caller. If both
+    ``clock_name`` and ``dir`` are given, also try to remove a legacy local
+    ``{clock_name}.pt`` file. The Hugging Face cache is left intact.
     """
-    Explicitly clean up memory and disk space from loaded clock models.
-
-    This function performs aggressive memory and disk cleanup to prevent
-    out-of-memory and out-of-disk-space issues during testing or when processing
-    multiple clocks sequentially. It deletes specified objects, removes downloaded
-    .pt files, and forces garbage collection.
-
-    Parameters
-    ----------
-    model : pyagingModel, optional
-        The loaded clock model to delete from memory.
-    clock_name : str, optional
-        The name of the clock whose .pt file should be deleted from disk.
-    dir : str, optional
-        The directory containing the .pt file to delete. Required if clock_name is provided.
-    **kwargs : dict
-        Additional objects to delete from memory. Each key-value pair
-        represents an object name and the object itself to be deleted.
-
-    Notes
-    -----
-    This function is particularly useful during testing when multiple clocks
-    are loaded sequentially, as it prevents memory accumulation and disk space
-    consumption that can lead to "No space left on device" errors in CI environments.
-
-    The function performs the following cleanup steps:
-    1. Deletes the provided model object if given
-    2. Deletes any additional objects passed via kwargs
-    3. Removes the downloaded .pt file from disk if clock_name and dir are provided
-    4. Forces Python garbage collection
-    5. Clears PyTorch CUDA cache if available
-
-    Examples
-    --------
-    >>> model = load_clock("horvath2013", "cpu", "pyaging_data", logger)
-    >>> # ... use model ...
-    >>> cleanup_clock_memory(model=model, clock_name="horvath2013", dir="pyaging_data")
-    """
-    if model is not None:
-        del model
-
-    for obj in kwargs.values():
-        if obj is not None:
-            del obj
+    del model, kwargs
 
     if clock_name is not None and dir is not None:
         weights_path = os.path.join(dir, f"{clock_name}.pt")

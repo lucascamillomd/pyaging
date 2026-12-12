@@ -15,7 +15,7 @@ _KNN_BLOCK_ELEMENTS = 1 << 21
 _REQUIRED_COVARIATES = frozenset({"age", "female"})
 
 
-def _nan_euclidean_ranking(X: np.ndarray, rows: np.ndarray) -> np.ndarray:
+def _nan_euclidean_ranking(X: np.ndarray, rows: np.ndarray, missing: np.ndarray) -> np.ndarray:
     """
     Squared nan-euclidean distances from ``X[rows]`` to every row of ``X``, up to a constant.
 
@@ -36,8 +36,16 @@ def _nan_euclidean_ranking(X: np.ndarray, rows: np.ndarray) -> np.ndarray:
     step = max(1, _KNN_BLOCK_ELEMENTS // max(n, 1))
     for start in range(0, p, step):
         block = X[:, start : start + step]
-        observed = ~np.isnan(block)
+        observed = ~missing[:, start : start + step]
         values = np.where(observed, block, 0.0).astype(np.float64, copy=False)
+        # Remove large common offsets before forming x² + y² − 2xy. Shifting
+        # only observed values keeps missing terms zero, and leaving columns
+        # in [-1, 1] untouched preserves the exact ranking of beta values.
+        low = np.fmin.reduce(block, axis=0)
+        if (np.abs(low) > 1).any():
+            high = np.fmax.reduce(block, axis=0)
+            offset = np.where(low > 1, low, np.where(high < -1, high, 0.0))
+            np.subtract(values, offset, out=values, where=observed)
         squares = values * values
         present = observed.astype(np.float64)
         # Zero-filled values make each product count only features observed by both samples.
@@ -102,7 +110,7 @@ def _knn_impute(X: np.ndarray, n_neighbors: int = 5) -> np.ndarray:
     n = X.shape[0]
     missing = np.isnan(X)
     valid = ~missing.all(axis=0)
-    receivers = np.flatnonzero((missing & valid).any(axis=1))
+    receivers = np.flatnonzero((missing if valid.all() else missing & valid).any(axis=1))
 
     # The nearest few donors settle almost every column; the rest search all donors at once.
     window = 8 * n_neighbors
@@ -112,7 +120,7 @@ def _knn_impute(X: np.ndarray, n_neighbors: int = 5) -> np.ndarray:
     result = X.copy(order="K")
     for start in range(0, receivers.size, block):
         rows = receivers[start : start + block]
-        distances = _nan_euclidean_ranking(X, rows)
+        distances = _nan_euclidean_ranking(X, rows, missing)
         for row, distance in zip(rows, distances, strict=True):
             columns = np.flatnonzero(missing[row] & valid)
             # Stable sort puts NaN distances last; donors at NaN distance carry no weight.
@@ -136,11 +144,14 @@ def _knn_impute(X: np.ndarray, n_neighbors: int = 5) -> np.ndarray:
 def _fit_imputer(X: np.ndarray, strategy: str) -> np.ndarray:
     if strategy == "knn":
         return _knn_impute(X)
+    if strategy == "constant":
+        if np.isinf(X).any():
+            raise ValueError("Feature values must be finite or missing; infinity is not supported.")
+        return np.where(np.isnan(X), 0.0, X)
     # Imported lazily: sklearn adds about half a second to `import pyaging`.
     from sklearn.impute import SimpleImputer
 
-    fill_value = {"fill_value": 0} if strategy == "constant" else {}
-    return SimpleImputer(strategy=strategy, keep_empty_features=True, **fill_value).fit_transform(X)
+    return SimpleImputer(strategy=strategy, keep_empty_features=True).fit_transform(X)
 
 
 @progress("Impute missing values")
@@ -201,16 +212,17 @@ def impute_missing_values(adata: anndata.AnnData, strategy: str, logger, indent_
         raise ValueError(f"Invalid imputer strategy: {strategy}")
 
     # Empty cohorts have no observed missing values.
-    missing_counts = np.isnan(adata.X).sum(axis=0)
+    missing = np.isnan(adata.X)
+    missing_counts = missing.sum(axis=0)
     adata.var["percent_na"] = missing_counts / adata.n_obs if adata.n_obs else np.zeros(adata.n_vars)
 
-    # Check for missing values
-    if adata.var["percent_na"].sum() == 0:
+    if not missing_counts.any():
         logger.info("No missing values found. No imputation necessary", indent_level=2)
     else:
         # A sample without a single observed feature has nothing to impute from: filling it
         # would fabricate a typical-looking sample, so it stays NaN and is left out of the fit.
-        empty = np.isnan(adata.X).all(axis=1)
+        empty = missing.all(axis=1)
+        del missing
         if empty.any():
             names = adata.obs_names[empty]
             shown = ", ".join(repr(name) for name in names[:5]) + (", ..." if len(names) > 5 else "")
