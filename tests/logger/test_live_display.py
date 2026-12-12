@@ -86,6 +86,8 @@ def test_disabled_display_renders_nothing():
     with step:
         step.done("should not appear")
 
+    assert display._summary is None
+    assert step._final is None
     assert buffer.getvalue() == ""
 
 

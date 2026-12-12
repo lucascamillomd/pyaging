@@ -14,6 +14,7 @@ from rich.columns import Columns
 from rich.table import Table
 from rich.text import Text
 
+from ..logger import Logger
 from ..logger._live import MUTED, live_step
 from ._files import atomic_output_path
 from ._hf import download_hf_file, get_data_revision
@@ -72,7 +73,12 @@ def progress(message: str) -> Callable[[Callable], Callable]:
             indent_level = bound.arguments.get("indent_level", 1)
             logger = bound.arguments["logger"]
             logger.start_progress(f"{message} started", indent_level=indent_level)
-            result = func(*args, **kwargs)
+            try:
+                result = func(*args, **kwargs)
+            except BaseException:
+                if isinstance(logger, Logger):
+                    logger._cancel_progress()
+                raise
             logger.finish_progress(f"{message} finished", indent_level=indent_level)
             return result
 
@@ -197,9 +203,17 @@ def download(url: str, dir: str, logger, indent_level: int = 1, timeout: float =
         return
 
     logger.info(f"Downloading data to {file_path}", indent_level=indent_level + 1)
-    logger.indent_level = indent_level + 1
     with atomic_output_path(file_path) as temporary_path:
-        _retrieve(url, temporary_path, logger.request_report_hook, timeout)
+        missing = object()
+        previous_indent = getattr(logger, "indent_level", missing)
+        logger.indent_level = indent_level + 1
+        try:
+            _retrieve(url, temporary_path, logger.request_report_hook, timeout)
+        finally:
+            if previous_indent is missing:
+                del logger.indent_level
+            else:
+                logger.indent_level = previous_indent
 
 
 def find_clock_by_doi(search_doi: str, dir: str = "pyaging_data", verbose: bool = True) -> None:

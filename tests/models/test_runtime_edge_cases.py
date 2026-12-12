@@ -19,6 +19,35 @@ def _linear(weights):
     return model
 
 
+@pytest.mark.parametrize("model_class", [models.Hannum, models.GrimAge2ADM, models.VidalBralo])
+@pytest.mark.parametrize("as_tensor", [False, True])
+def test_linear_clocks_fill_only_from_finite_references(model_class, as_tensor):
+    model = model_class()
+    x = torch.tensor([[torch.nan] * 4 + [0.5], [0.1, 0.2, 0.3, 0.4, 0.5]], dtype=torch.float64)
+    assert model.preprocess(x) is x
+    reference = [0.25, torch.inf, -torch.inf, torch.nan, 0.0]
+    model.reference_values = torch.tensor(reference) if as_tensor else reference
+    expected = x.clone()
+    expected[0, 0] = 0.25
+    torch.testing.assert_close(model.preprocess(x), expected, rtol=0, atol=0, equal_nan=True)
+    assert torch.isnan(x[0, :4]).all()
+
+
+@pytest.mark.parametrize("model_class", [models.OcampoATAC1, models.OcampoATAC2])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_ocampo_normalizes_by_all_peaks_before_selecting_model_features(model_class, dtype):
+    model = model_class()
+    lengths = [203, 507, 406, 309]
+    selected = [3, 1]
+    model.preprocess_dependencies = [lengths, selected]
+    x = torch.tensor([[1, 4, 2, 3], [3, 4, 2, 3], [0, 0, 0, 0], [torch.nan, 4, 2, 3]], dtype=dtype)
+    original = x.clone()
+    rates = 1000 * (x / torch.tensor(lengths, dtype=dtype))
+    expected = torch.log1p(1e6 * (rates / rates.sum(dim=1, keepdim=True)))[:, selected]
+    torch.testing.assert_close(model.preprocess(x), expected, rtol=0, atol=0, equal_nan=True)
+    torch.testing.assert_close(x, original, equal_nan=True)
+
+
 @pytest.mark.parametrize(
     "model_class",
     [

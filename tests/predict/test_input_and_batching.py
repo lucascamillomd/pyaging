@@ -37,6 +37,27 @@ def test_feature_alignment_accepts_sparse_without_changing_input(matrix_type):
     assert adata.uns["test_percent_na"] == pytest.approx(100 / 3)
 
 
+@pytest.mark.parametrize("matrix_type", [np.array, sparse.csr_matrix, sparse.csc_matrix])
+def test_backed_alignment_handles_reordered_columns_across_blocks(matrix_type, tmp_path, monkeypatch):
+    from pyaging.predict import _pred_utils
+
+    monkeypatch.setattr(_pred_utils, "_SCAN_BLOCK_COLUMNS", 2)
+    model = _clock()
+    model.features = ["d", "a", "b", "d", "c"]
+    model.reference_values = [7.0] * 5
+    values = [[1, 2, 3, 4], [5, 6, 7, np.nan]]
+    adata = anndata.AnnData(matrix_type(values), var=pd.DataFrame(index=list("abcd")))
+    path = tmp_path / "backed.h5ad"
+    adata.write_h5ad(path)
+    backed = anndata.read_h5ad(path, backed="r")
+    try:
+        with pytest.warns(UserWarning, match="2 NaN"):
+            check_features_in_adata(backed, model, Mock())
+        np.testing.assert_array_equal(backed.obsm["X_test"], [[4, 1, 2, 4, 3], [7, 5, 6, 7, 7]])
+    finally:
+        backed.file.close()
+
+
 @pytest.mark.parametrize(
     "species, use_medians, references, expected",
     [
@@ -136,6 +157,14 @@ def test_in_place_preprocessing_does_not_mutate_retained_features():
     np.testing.assert_array_equal(result.numpy().ravel(), values.sum(axis=1) + 30)
     torch.testing.assert_close(repeated, result)
     assert [call.args for call in progress.call_args_list] == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_numpy_batch_size_cannot_overflow_the_slice_end():
+    values = np.arange(162, dtype=float)[:, None]
+    adata = anndata.AnnData(values)
+    adata.obsm["X_test"] = values
+    result = predict_ages_with_model(adata, _InPlaceClock(), "cpu", np.int8(64), Mock())
+    np.testing.assert_array_equal(result.numpy(), values + 10)
 
 
 def test_skipping_empty_samples_only_gathers_one_inference_batch_at_a_time():

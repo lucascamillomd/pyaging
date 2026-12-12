@@ -1,3 +1,8 @@
+from types import SimpleNamespace
+
+import pytest
+
+from pyaging.logger import Logger
 from pyaging.utils._utils import progress
 
 
@@ -29,3 +34,30 @@ def test_progress_accepts_positional_indent():
 
     assert _work(4, logger, 3) == 5
     assert logger.events == [("start", 3), ("finish", 3)]
+
+
+@progress("inner")
+def _fail(logger):
+    raise ValueError("failed work")
+
+
+def test_failed_step_does_not_report_success_or_require_extra_logger_methods():
+    logger = RecordingLogger()
+    with pytest.raises(ValueError, match="failed work"):
+        _fail(logger)
+
+    assert logger.events == [("start", 1)]
+
+
+def test_failed_step_preserves_outer_progress_timer(monkeypatch):
+    logger = Logger("pyaging.test.failed-progress")
+    monkeypatch.setattr(logger.logger, "disabled", True)
+    times = iter([0.0, 10.0, 12.0])
+    monkeypatch.setattr("pyaging.logger._logger.time", SimpleNamespace(time=times.__next__))
+
+    logger.start_progress("outer")
+    with pytest.raises(ValueError, match="failed work"):
+        _fail(logger)
+    logger.finish_progress("outer")
+
+    assert logger.time_passed == 12.0

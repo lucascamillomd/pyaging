@@ -346,6 +346,8 @@ class ClockRunDisplay:
 
     def finish(self, n_samples: int):
         """Compose the summary that replaces the animation on completion."""
+        if not self.enabled:
+            return
         elapsed = time.perf_counter() - self.started
         done = [n for n in self.order if self.rows[n]["status"] == "done"]
         lines = [
@@ -462,13 +464,15 @@ class SimpleStep:
         return Text.assemble((f"{DOT} ", TEAL), (self.label, "bold"), (" …", MUTED))
 
     def done(self, message: str):
+        if not self.enabled:
+            return
         text = Text.assemble((f"{DOT} ", GREEN), (message, ""))
         if self.warnings or self.payloads:
             elbows = [Text.assemble((f"  {ELBOW} ", MUTED), ("⚠ ", SAND), (m, MUTED)) for m in self.warnings]
             text = Group(text, *elbows, *self.payloads)
         if self._region is not None:
             self._final = text
-        elif self.enabled:
+        else:
             self.console.print(text)
 
     def __rich_console__(self, console, options):

@@ -1,4 +1,5 @@
 import gc
+from contextlib import contextmanager
 from functools import partial
 
 import anndata
@@ -8,6 +9,7 @@ from ..logger._live import ClockRunDisplay, DisplayLogger, display_enabled, quie
 from ..utils._hf import prefetch_clock_weights
 from ._cache import ClockCache
 from ._pred_utils import (
+    _check_masked_view,
     _validate_batch_size,
     add_pred_ages_and_clock_metadata_adata,
     apply_cohort_transform,
@@ -20,9 +22,34 @@ from ._pred_utils import (
 )
 
 
+@contextmanager
+def _clock_alignment(adata, name, clean):
+    """Keep the previous alignment intact if a prediction fails partway through."""
+    matrix_key = f"X_{name}"
+    previous_matrix = adata.obsm.get(matrix_key)
+    keys = [
+        f"{name}_{suffix}"
+        for suffix in ("percent_na", "missing_features", "supplied_features_mask", "percent_nan_values")
+    ]
+    previous = {key: adata.uns[key] for key in keys if key in adata.uns}
+    try:
+        yield
+    except BaseException:
+        if previous_matrix is None:
+            adata.obsm.pop(matrix_key, None)
+        else:
+            adata.obsm[matrix_key] = previous_matrix
+        for key in keys:
+            adata.uns.pop(key, None)
+        adata.uns.update(previous)
+        raise
+    if clean:
+        del adata.obsm[matrix_key]
+
+
 def predict_age(
     adata: anndata.AnnData,
-    clock_names: str = "horvath2013",
+    clock_names: str | list[str] = "horvath2013",
     dir: str = "pyaging_data",
     batch_size: int = 1024,
     clean: bool = True,
@@ -53,10 +80,10 @@ def predict_age(
         Retained for backward compatibility. Hugging Face files use its standard cache.
 
     batch_size: int
-        The batch size for age inferece. Defaults to 1024.
+        The batch size for age inference. Defaults to 1024.
 
     clean: bool
-        Whether to delete the matrix data create for each clock in adata.obsm[X_clock]. Defaults to True.
+        Whether to remove each aligned matrix from ``adata.obsm`` after prediction. Defaults to True.
 
     verbose: bool
         Whether to show the progress display and warnings. Animated in
@@ -118,9 +145,10 @@ def predict_age(
     >>> adata.obs["horvath2013"]  # Access predicted ages by clock name
 
     """
-    _validate_batch_size(batch_size)
+    batch_size = _validate_batch_size(batch_size)
     if adata.n_obs == 0:
         raise ValueError("Prediction requires at least one sample.")
+    _check_masked_view(adata)
 
     if isinstance(clock_names, str):
         clock_names = [clock_names]
@@ -181,26 +209,27 @@ def predict_age(
                 if transform_name not in cohort_frames:
                     display.stage(clock_name, "preprocessing the cohort")
                     cohort_frames[transform_name] = apply_cohort_transform(adata, transform_name, dir, pipeline_logger)
-                display.stage(clock_name, "matching features")
-                build_cohort_feature_matrix(adata, model, cohort_frames[transform_name], pipeline_logger)
+                frame = cohort_frames[transform_name]
             elif prepare_input_frame is not None:
                 # Some author interfaces normalize identifiers before matching
                 # features. Keep their prepared frame separate from adata.X so
                 # other clocks still receive the caller's original inputs.
                 display.stage(clock_name, "preparing inputs")
                 frame = prepare_input_frame(adata)
-                build_cohort_feature_matrix(adata, model, frame, pipeline_logger)
-                del frame
             else:
-                display.stage(clock_name, "matching features")
-                check_features_in_adata(adata, model, pipeline_logger)
+                frame = None
 
-            # Alignment wrote the matrix under the clock's own name, which may
-            # differ from the name it was requested by.
-            matrix_key = f"X_{model.metadata['clock_name']}"
-            try:
+            # The model's own name may differ from the requested alias.
+            with _clock_alignment(adata, model.metadata["clock_name"], clean):
+                display.stage(clock_name, "matching features")
+                if transform_name is not None or prepare_input_frame is not None:
+                    build_cohort_feature_matrix(adata, model, frame, pipeline_logger)
+                else:
+                    check_features_in_adata(adata, model, pipeline_logger)
+
                 display.stage(clock_name, "checking feature ranges")
-                check_feature_ranges(adata, model, pipeline_logger)
+                check_feature_ranges(adata, model, pipeline_logger, source_frame=frame)
+                del frame
 
                 display.stage(clock_name, "predicting")
 
@@ -213,13 +242,6 @@ def predict_age(
 
                 display.stage(clock_name, "writing results")
                 add_pred_ages_and_clock_metadata_adata(adata, model, predicted_ages_tensor, dir, pipeline_logger)
-            except BaseException:
-                # Earlier clocks' results stay; this clock's matrix has no prediction to explain.
-                adata.obsm.pop(matrix_key, None)
-                raise
-
-            if clean:
-                del adata.obsm[matrix_key]
 
             # Release references before loading the next clock, so two large
             # models need not coexist on the GPU. The bound methods hold the

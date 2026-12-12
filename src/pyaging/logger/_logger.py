@@ -281,6 +281,13 @@ class Logger:
         self.logger.info(message, *args, **kwargs)
         self._flush_stream()
 
+    def _cancel_progress(self):
+        """Discard a failed step without logging a successful completion."""
+        if self._progress_starts:
+            self._progress_starts.pop()
+        if not self._progress_starts:
+            self.warning_logged = False
+
     def finish_progress(self, progress_name="", time_unit="s", indent_level=1):
         now = time.time()
         # Nested steps each measure from their own start; an unmatched finish

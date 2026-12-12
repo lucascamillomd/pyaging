@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.5
+
+- Prediction treats masked measurements as missing. Convert masked entries
+  to NaN before slicing an AnnData object, since writing to a masked view
+  can discard its mask. Range warnings exclude values filled by the clock.
+- Backed inputs support repeated model features. Prediction also handles
+  narrow NumPy integer batch sizes and preserves a previous alignment
+  when a repeat prediction fails.
+- KNN imputation avoids losing small differences between samples when a
+  feature has a large shared offset. Constant imputation no longer loads
+  scikit-learn.
+- Feature alignment uses smaller temporary arrays. OcampoATAC clocks
+  normalize against all peaks and apply the final transform only to the
+  selected peaks. Linear clocks share reference handling and leave NaN
+  cells unresolved when their reference is infinite.
+- Catalog tests distinguish absent CpGs filled with packaged medians from
+  measured zeros. The model weights and packaged medians are unchanged.
+- Failed progress steps release their timers, and downloads restore the
+  previous log indentation.
+
 ## 0.6.4
 
 - `df_to_adata` preserves missing `age` and `female` values for all imputation

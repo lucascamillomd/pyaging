@@ -3,7 +3,7 @@
 from importlib import import_module as _import_module
 from typing import TYPE_CHECKING
 
-__version__ = "0.6.4"
+__version__ = "0.6.5"
 
 __all__ = ["data", "logger", "models", "pp", "pred", "predict", "preprocess", "utils"]
 _ALIASES = {"pp": "preprocess", "pred": "predict"}
