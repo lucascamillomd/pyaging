@@ -201,6 +201,7 @@ def test_release_runs_steps_sequentially_in_one_recipe():
             "update-all-clocks",
             "process-tutorials",
             "test",
+            "test-catalog",
             "test-tutorials",
             "docs",
             "commit",
@@ -218,6 +219,7 @@ def test_release_runs_steps_sequentially_in_one_recipe():
             "install",
             "update-all-clocks",
             "test",
+            "test-catalog",
             "docs",
             "commit",
             "upload-clocks-to-hf",
@@ -244,6 +246,7 @@ def test_parallel_release_dry_run_preserves_publish_sequence():
     sequence = [
         "Checking release preconditions",
         "Running offline tests",
+        "Checking every clock against its pinned predictions",
         "Building documentation",
         "Committing and pushing changes",
         "Syncing per-clock repos under the pyaging org",
@@ -300,7 +303,8 @@ def test_release_verifies_version_tests_and_distribution_before_publish():
     assert 'git merge-base --is-ancestor "$GITHUB_SHA" origin/main' in verify_commands
     assert "not full_catalog and not online" in verify_commands
     assert "uv build" in verify_commands
-    assert "twine check dist/*" in verify_commands
+    # This job builds the published files, so every tool in it is pinned.
+    assert re.search(r"uvx twine==[0-9.]+ check dist/\*", verify_commands)
 
 
 def test_release_publishes_with_trusted_publishing():
@@ -409,3 +413,8 @@ def test_release_runs_the_ci_tutorials_before_publishing():
     # Release jobs never restore a cache that another workflow could have written
     assert setup_uv["with"]["enable-cache"] == "false"
     assert "tutorials" in release["jobs"]["publish"]["needs"]
+
+
+def test_ci_runs_the_catalogue_javascript_tests():
+    commands = [step.get("run", "") for step in _load_workflow("ci.yml")["jobs"]["docs"]["steps"]]
+    assert "node --test docs/_static/tests/*.test.js" in commands

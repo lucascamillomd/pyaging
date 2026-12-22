@@ -79,7 +79,7 @@ body[data-theme="dark"] article h1::after {
   border-radius: 10px;
   border: 1px solid var(--color-background-border);
   background: var(--color-background-primary);
-  box-shadow: none;
+  box-shadow: none !important; /* sphinx-design sets its shadow with !important */
   transition: border-color 0.15s ease;
 }
 .sd-card:hover { border-color: var(--pya-teal); box-shadow: none; transform: none; }
@@ -88,4 +88,29 @@ body[data-theme="dark"] article h1::after {
 .pyaging-abstract {
   background: #ffffff; padding: 1rem 1.25rem; border-radius: 10px;
   border: 1px solid var(--color-background-border); max-width: 100%;
+}
+
+/* Landing page: centre the column in the space the hidden toc leaves. */
+.main:has(#pyaging) { justify-content: center; }
+
+.sd-card .sd-octicon { transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sd-card:hover .sd-octicon { transform: translateY(-2px); }
+
+/* Hold the image's space until it loads. */
+.pyaging-abstract { aspect-ratio: 2428 / 1209; width: 100%; height: auto; }
+
+/* Install line with a copy button. */
+.pyaging-install { display: inline-flex; align-items: center; gap: 0.75rem; padding-right: 0.5rem; }
+.pyaging-copy { padding: 0.3rem 0.6rem; min-width: 4.2rem; border: 0; border-radius: 6px; background: var(--color-background-primary); color: var(--color-brand-primary);
+  font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+
+/* Motion: the title rule draws itself once, and the hourglass turns over on hover. */
+@media (prefers-reduced-motion: no-preference) {
+  #pyaging > h1::after { animation: pya-draw 0.7s 0.1s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  @keyframes pya-draw { from { transform: scaleX(0); } }
+  .pyaging-hero-logo { transition: transform 0.9s cubic-bezier(0.65, 0, 0.2, 1); }
+  .pyaging-hero-logo-wrap:hover .pyaging-hero-logo { transform: rotate(180deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
 }

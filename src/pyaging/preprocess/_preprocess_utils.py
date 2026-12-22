@@ -1,4 +1,5 @@
 import warnings
+from functools import lru_cache
 
 import anndata
 import numpy as np
@@ -9,6 +10,8 @@ from ..utils._utils import progress
 
 # Upper bound on the elements of each float64 temporary in the KNN distance computation.
 _KNN_BLOCK_ELEMENTS = 1 << 21
+# Largest donors x columns table built at once when searching every donor of a sample.
+_KNN_DONOR_TABLE_ELEMENTS = 1 << 18
 
 # Clocks read these directly from the sample. A cohort average is never a
 # substitute for an unknown age or sex.
@@ -66,7 +69,7 @@ def _nan_euclidean_ranking(X: np.ndarray, rows: np.ndarray, missing: np.ndarray)
     return total
 
 
-def _knn_donor_sums(X, missing, donors, columns, n_neighbors):
+def _knn_table_donor_sums(X, missing, donors, columns, n_neighbors):
     """Sum and count, per column, of the first ``n_neighbors`` donors observing it."""
     observed = ~missing[np.ix_(donors, columns)]
     take = observed & (np.cumsum(observed, axis=0) <= n_neighbors)
@@ -74,23 +77,37 @@ def _knn_donor_sums(X, missing, donors, columns, n_neighbors):
     return sums, take.sum(axis=0)
 
 
-def _knn_nearest_donor_sums(X, missing, donors, columns, n_neighbors):
+def _knn_donor_sums(X, missing, donors, columns, n_neighbors, observed_bits):
     """
-    Like ``_knn_donor_sums``, visiting donors nearest first and stopping once every column
-    has ``n_neighbors`` of them, since most columns need only the first few donors. Returns
-    the positions of the columns still short of donors as well.
+    Like ``_knn_table_donor_sums``, visiting donors nearest first and stopping once every
+    column has ``n_neighbors`` of them, since most columns need only the first few donors.
+
+    A sample can lack a whole block of columns that its nearest donors, measured on the same
+    platform, lack too. Later donors are therefore skipped when they observe none of the
+    columns still short, which ``observed_bits`` (the packed rows of ``~missing``) tells
+    without reading their values. The last few columns are settled in one small table.
     """
     sums = np.zeros(columns.size)
     counts = np.zeros(columns.size, dtype=np.intp)
     short = np.arange(columns.size)
-    for donor in donors:
-        observed = short[~missing[donor, columns[short]]]
-        sums[observed] += X[donor, columns[observed]]
-        counts[observed] += 1
-        short = short[counts[short] < n_neighbors]
-        if not short.size:
-            break
-    return sums, counts, short
+    step = 2 * n_neighbors
+    for start in range(0, donors.size, step):
+        candidates = donors[start : start + step]
+        if start:
+            if short.size * donors.size <= _KNN_DONOR_TABLE_ELEMENTS:
+                sums[short], counts[short] = _knn_table_donor_sums(X, missing, donors, columns[short], n_neighbors)
+                break
+            wanted = np.zeros(X.shape[1], dtype=bool)
+            wanted[columns[short]] = True
+            candidates = candidates[(observed_bits()[candidates] & np.packbits(wanted)).any(axis=1)]
+        for donor in candidates:
+            observed = short[~missing[donor, columns[short]]]
+            sums[observed] += X[donor, columns[observed]]
+            counts[observed] += 1
+            short = short[counts[short] < n_neighbors]
+            if not short.size:
+                return sums, counts
+    return sums, counts
 
 
 def _knn_impute(X: np.ndarray, n_neighbors: int = 5) -> np.ndarray:
@@ -112,8 +129,8 @@ def _knn_impute(X: np.ndarray, n_neighbors: int = 5) -> np.ndarray:
     valid = ~missing.all(axis=0)
     receivers = np.flatnonzero((missing if valid.all() else missing & valid).any(axis=1))
 
-    # The nearest few donors settle almost every column; the rest search all donors at once.
-    window = 8 * n_neighbors
+    # Only needed by samples that the nearest few donors cannot complete.
+    observed_bits = lru_cache(maxsize=1)(lambda: np.packbits(~missing, axis=1))
     # Distance rows per receiver block are capped like the feature blocks above.
     block = max(1, (4 * _KNN_BLOCK_ELEMENTS) // max(n, 1))
     column_means = {}
@@ -125,9 +142,7 @@ def _knn_impute(X: np.ndarray, n_neighbors: int = 5) -> np.ndarray:
             columns = np.flatnonzero(missing[row] & valid)
             # Stable sort puts NaN distances last; donors at NaN distance carry no weight.
             donors = np.argsort(distance, kind="stable")[: np.count_nonzero(~np.isnan(distance))]
-            sums, counts, short = _knn_nearest_donor_sums(X, missing, donors[:window], columns, n_neighbors)
-            if short.size and donors.size > window:
-                sums[short], counts[short] = _knn_donor_sums(X, missing, donors, columns[short], n_neighbors)
+            sums, counts = _knn_donor_sums(X, missing, donors, columns, n_neighbors, observed_bits)
             with np.errstate(divide="ignore", invalid="ignore"):
                 values = sums / counts
             for index in np.flatnonzero(counts == 0):
@@ -141,13 +156,42 @@ def _knn_impute(X: np.ndarray, n_neighbors: int = 5) -> np.ndarray:
     return result
 
 
+def _median_impute(X: np.ndarray) -> np.ndarray:
+    """
+    Return a copy of ``X`` imputed like ``SimpleImputer(strategy="median", keep_empty_features=True)``.
+
+    Sorting blocks of columns gives the same medians as sklearn's masked arrays, several times
+    faster. Columns with no observed value become 0.
+    """
+    n, p = X.shape
+    result = X.copy(order="K")
+    step = max(1, _KNN_BLOCK_ELEMENTS // max(n, 1))
+    for start in range(0, p, step):
+        missing = np.isnan(X[:, start : start + step])
+        columns = np.flatnonzero(missing.any(axis=0))
+        if not columns.size:
+            continue
+        missing = missing[:, columns]
+        columns = columns + start
+        # NaNs sort last, so the observed values of a column come first.
+        ordered = np.sort(X[:, columns], axis=0)
+        observed = n - missing.sum(axis=0)
+        positions = np.arange(columns.size)
+        low = ordered[np.maximum(observed - 1, 0) // 2, positions]
+        high = ordered[np.minimum(observed // 2, n - 1), positions]
+        medians = np.where(observed == 0, 0, (low + high) / 2)
+        rows, filled = np.nonzero(missing)
+        result[rows, columns[filled]] = medians[filled]
+    return result
+
+
 def _fit_imputer(X: np.ndarray, strategy: str) -> np.ndarray:
     if strategy == "knn":
         return _knn_impute(X)
-    if strategy == "constant":
+    if strategy in ("constant", "median"):
         if np.isinf(X).any():
             raise ValueError("Feature values must be finite or missing; infinity is not supported.")
-        return np.where(np.isnan(X), 0.0, X)
+        return _median_impute(X) if strategy == "median" else np.where(np.isnan(X), 0.0, X)
     # Imported lazily: sklearn adds about half a second to `import pyaging`.
     from sklearn.impute import SimpleImputer
 

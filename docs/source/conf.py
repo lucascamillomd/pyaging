@@ -57,7 +57,9 @@ extensions = [
     "sphinx_autodoc_typehints",  # needs to be after napoleon
     "sphinx_issues",
     "sphinx_design",
-    "scanpydoc",  # needs to be before linkcode
+    "scanpydoc.elegant_typehints",
+    "scanpydoc.definition_list_typed_field",
+    "scanpydoc.rtd_github_links",  # needs to be before linkcode
     "sphinx.ext.linkcode",
     "IPython.sphinxext.ipython_console_highlighting",
     "sphinx.ext.extlinks",
@@ -138,8 +140,8 @@ html_context["tutorial_redirects"] = {
 }
 html_additional_pages = {old: "tutorial_redirect.html" for old in html_context["tutorial_redirects"]}
 
-html_logo = "../_static/logo.png"
-html_favicon = "../_static/logo.png"
+html_logo = "../_static/logo-208.png"
+html_favicon = "../_static/logo-208.png"
 html_css_files = [
     "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&display=swap",
     "custom.css",

@@ -35,14 +35,15 @@ package version.
 
 ## Versioning and reproducibility
 
-Each pyaging release tags this repository with the matching package version (e.g.
-`v0.3.1`), so a release tag captures the exact data files that shipped with that
-version of the package. By default pyaging downloads from `main`; set the
+A pyaging release that changes data tags this repository with the matching package
+version (e.g. `v0.6.2`), so the tag captures the exact data files that shipped with
+it. Package-only releases, such as 0.6.0 and 0.6.3 to 0.6.6, add no tag and use the
+existing files. By default pyaging downloads from `main`; set the
 `PYAGING_DATA_REVISION` environment variable to a release tag (or any commit) to pin
 downloads to that revision:
 
 ```bash
-PYAGING_DATA_REVISION=v0.3.1 python my_analysis.py
+PYAGING_DATA_REVISION=v0.6.2 python my_analysis.py
 ```
 
 Release tags only exist for pyaging versions published after the tagging scheme was
@@ -72,14 +73,16 @@ are maintained in the pyaging repository.
 
 ## Clinical PhenoAge correction
 
-Use **pyaging >=0.5.7** for clinical `phenoage`. The corrected Gompertz parameter
-is `gamma = 0.0076927`; earlier package versions used the Cox variable-selection
-penalty `0.0192` instead. That inflated finite estimates by approximately
-9.619365 years for the same log hazard. Recalculate prior clinical PhenoAge
-results after upgrading. The formula is implemented in the Python class, so a
-new weight download alone cannot fix an older package. DNAm PhenoAge and the
-separately fitted Sao Paulo model are unaffected. The
-[original supplementary methods](https://cdn.aging-us.com/article/101414/supplementary/SD1/0/aging-v10i4-101414-supplementary-material-SD1.pdf)
+Use **pyaging >=0.6.2** for clinical `phenoage`, which applies the [Kuo et al.
+(2021) equation](https://doi.org/10.1111/acel.13376) and its biomarker coefficients.
+Versions before 0.5.7 used the Cox variable-selection penalty `0.0192` as the
+Gompertz parameter instead of `gamma = 0.0076927`, which inflated finite estimates
+by approximately 9.619365 years for the same log hazard. Version 0.6.1 followed the
+2019 erratum as printed, which compressed the age scale. Recalculate prior clinical
+PhenoAge results after upgrading. The formula is implemented in the Python class, so
+a new weight download alone cannot fix an older package. DNAm PhenoAge and the
+separately fitted Sao Paulo model are unaffected. The [original supplementary
+methods](https://cdn.aging-us.com/article/101414/supplementary/SD1/0/aging-v10i4-101414-supplementary-material-SD1.pdf)
 distinguish the two parameters on pages 1 and 2.
 
 ## Licensing and provenance

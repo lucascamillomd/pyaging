@@ -168,7 +168,7 @@ def predict_age(
         # loads, and reports a failure, in its own turn below.
         uncached = [name for name in clock_names if clock_cache is None or not clock_cache._contains(name, device)]
         if len(uncached) > 1:
-            prefetch_clock_weights(uncached, dir)
+            prefetch_clock_weights(uncached, dir, on_progress=display.fetching)
         for clock_name in clock_names:
             display.start_clock(clock_name, "loading weights")
             pipeline_logger = DisplayLogger(lambda m, name=clock_name: display.warn(name, m))

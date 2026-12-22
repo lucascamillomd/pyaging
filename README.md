@@ -1,5 +1,5 @@
 <p align="center">
-  <img height="160" src="docs/_static/logo.png" />
+  <img height="160" src="https://raw.githubusercontent.com/lucascamillomd/pyaging/main/docs/_static/logo.png" alt="pyaging logo" />
 </p>
 
 ##
@@ -31,7 +31,7 @@ pip install pyaging
 To use the histone mark clocks, install the optional `pyBigWig` dependency as well (not supported on Windows):
 
 ```bash
-pip install pyaging[histone]
+pip install "pyaging[histone]"
 ```
 
 ## 🚀 Quickstart
@@ -43,12 +43,12 @@ import pyaging as pya
 pya.data.download_example_data("GSE139307")
 df = pd.read_pickle("pyaging_data/GSE139307.pkl")
 
-adata = pya.pp.df_to_adata(df)
+adata = pya.pp.df_to_adata(df, metadata_cols=["gender", "tissue_type", "dataset"])
 pya.pred.predict_age(adata, ["Horvath2013", "AltumAge", "DunedinPACE"])
 adata.obs.head()
 ```
 
-Clock weights are downloaded on demand from per-clock repositories under the [`pyaging` Hugging Face organization](https://huggingface.co/pyaging) (example data comes from [`lucascamillomd/pyaging-data`](https://huggingface.co/lucascamillomd/pyaging-data)). Set `PYAGING_DATA_REVISION` to an existing data release tag, such as `v0.5.5`, to pin downloads; it defaults to `main`. Version 0.5.5 adds PAC and simplifies proteomic OrganAge to 46 full-panel models with shorter names. See the [proteomics tutorial](https://pyaging.readthedocs.io/en/latest/tutorials/tutorial_proteomics.html) for assay normalization, protein identifiers and model availability. Model weights retain the original authors’ licensing terms.
+Clock weights are downloaded on demand from per-clock repositories under the [`pyaging` Hugging Face organization](https://huggingface.co/pyaging) (example data comes from [`lucascamillomd/pyaging-data`](https://huggingface.co/lucascamillomd/pyaging-data)). Set `PYAGING_DATA_REVISION` to an existing data release tag, such as `v0.6.2`, to pin downloads; it defaults to `main`. Version 0.5.5 adds PAC and simplifies proteomic OrganAge to 46 full-panel models with shorter names. See the [proteomics tutorial](https://pyaging.readthedocs.io/en/latest/tutorials/tutorial_proteomics.html) for assay normalization, protein identifiers and model availability. Model weights retain the original authors’ licensing terms.
 
 ### Run the same clocks across datasets
 
@@ -66,7 +66,7 @@ The cache avoids repeated download checks, deserialization, and device transfers
 
 ## ❓ Can't find an aging clock?
 
-If you have recently developed an aging clock and would like it to be integrated into `pyaging`, please [email me](lucas_camillo@alumni.brown.edu). I aim to incorporate it within one to two weeks! I'm also happy to adapt to any licensing terms for commercial entities.
+If you have recently developed an aging clock and would like it to be integrated into `pyaging`, please [email me](mailto:lucas_camillo@alumni.brown.edu). I aim to incorporate it within one to two weeks! I'm also happy to adapt to any licensing terms for commercial entities.
 
 ## 💬 Community Discussion
 For coding-related queries, feedback, and discussions, please visit our [GitHub Issues](https://github.com/lucascamillomd/pyaging/issues) page.

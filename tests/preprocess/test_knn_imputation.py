@@ -82,7 +82,18 @@ def _sparse_columns_beyond_window():
     return X
 
 
+def _merged_platforms():
+    # Two arrays with a batch offset: every sample's nearest donors come from its own array
+    # and lack the same block of probes, so the block can only be filled by later donors.
+    rng = np.random.default_rng(14)
+    X = _random_missing(120, 200, 0.02, seed=15)
+    X[60:] = np.clip(X[60:] + 0.3 * rng.standard_normal((1, 200)), 0, 1)
+    X[:60, 100:] = np.nan
+    return X
+
+
 CASES = {
+    "merged_platforms": _merged_platforms,
     "random_1pct": lambda: _random_missing(60, 300, 0.01, seed=8),
     "random_30pct": lambda: _random_missing(40, 200, 0.30, seed=9),
     "block": _block_missing,
@@ -151,3 +162,67 @@ def test_knn_does_not_modify_the_input_array():
     adata = anndata.AnnData(X)
     impute_missing_values(adata, "knn", DisplayLogger(lambda message: None))
     np.testing.assert_array_equal(X, original)
+
+
+@pytest.mark.parametrize("table_elements", [0, 500])
+@pytest.mark.parametrize("case", CASES)
+def test_knn_matches_sklearn_when_donors_are_searched_one_by_one(monkeypatch, case, table_elements):
+    from pyaging.preprocess import _preprocess_utils
+
+    monkeypatch.setattr(_preprocess_utils, "_KNN_DONOR_TABLE_ELEMENTS", table_elements)
+    X = CASES[case]()
+    np.testing.assert_allclose(_impute(X), _reference(X), rtol=0, atol=1e-12)
+
+
+def test_knn_skips_donors_that_observe_none_of_the_missing_columns(monkeypatch):
+    from pyaging.preprocess import _preprocess_utils
+
+    monkeypatch.setattr(_preprocess_utils, "_KNN_DONOR_TABLE_ELEMENTS", 0)
+    X = np.zeros((50, 8))
+    X[:40, 4:] = np.nan
+    bits = np.packbits(~np.isnan(X), axis=1)
+    visited = []
+
+    class Recorder(np.ndarray):
+        def __getitem__(self, key):
+            if isinstance(key, tuple) and np.ndim(key[0]) == 0:
+                visited.append(int(key[0]))
+            return np.asarray(self)[key]
+
+    missing = np.isnan(X).view(Recorder)
+    sums, counts = _preprocess_utils._knn_donor_sums(X, missing, np.arange(1, 50), np.arange(4, 8), 5, lambda: bits)
+
+    assert counts.tolist() == [5] * 4
+    # Ten donors before the filter applies, then only the five that can help.
+    assert visited == [*range(1, 11), *range(40, 45)]
+
+
+MEDIAN_CASES = {
+    "odd_and_even_counts": lambda: _random_missing(9, 40, 0.3, seed=16),
+    "all_missing_column": _all_missing_column,
+    "one_sample": lambda: _random_missing(1, 25, 0.2, seed=17),
+    "float32": lambda: _random_missing(12, 40, 0.2, seed=18).astype(np.float32),
+    "column_major": lambda: np.asfortranarray(_random_missing(12, 40, 0.2, seed=19)),
+}
+
+
+@pytest.mark.parametrize("block_elements", [97, 1 << 21])
+@pytest.mark.parametrize("case", MEDIAN_CASES)
+def test_median_is_identical_to_sklearn(monkeypatch, case, block_elements):
+    from pyaging.preprocess import _preprocess_utils
+
+    monkeypatch.setattr(_preprocess_utils, "_KNN_BLOCK_ELEMENTS", block_elements)
+    X = MEDIAN_CASES[case]()
+    original = X.copy()
+    result = _preprocess_utils._fit_imputer(X, "median")
+    expected = sklearn_impute.SimpleImputer(strategy="median", keep_empty_features=True).fit_transform(X)
+    assert result.dtype == expected.dtype
+    np.testing.assert_array_equal(result, expected)
+    np.testing.assert_array_equal(X, original)
+
+
+def test_median_rejects_infinity():
+    from pyaging.preprocess import _preprocess_utils
+
+    with pytest.raises(ValueError, match="infinity"):
+        _preprocess_utils._fit_imputer(np.array([[np.inf, 1.0], [np.nan, 2.0]]), "median")

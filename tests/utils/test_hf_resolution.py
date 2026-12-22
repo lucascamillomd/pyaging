@@ -11,6 +11,7 @@ from huggingface_hub.errors import HfHubHTTPError, LocalEntryNotFoundError, Repo
 
 from pyaging.logger._live import quiet_hf_bars
 from pyaging.utils._hf import (
+    _PREFETCH_WORKERS,
     PyAgingDownloadError,
     PyAgingResourceNotFoundError,
     download_clock_weights,
@@ -268,3 +269,42 @@ def test_prefetch_workers_keep_quiet_progress_bars(monkeypatch, tmp_path):
 
     assert len(hub.calls) == 4
     assert all("tqdm_class" in kwargs for _, _, _, kwargs in hub.calls)
+
+
+def test_prefetch_reports_progress(monkeypatch, tmp_path):
+    monkeypatch.setattr("pyaging.utils._hf.hf_hub_download", _hub(tmp_path))
+    reported = []
+
+    prefetch_clock_weights(["horvath2013", "hannum", "altumage"], on_progress=lambda *step: reported.append(step))
+
+    assert reported == [(0, 3), (1, 3), (2, 3), (3, 3)]
+
+
+def test_interrupted_prefetch_cancels_the_downloads_that_have_not_started(monkeypatch):
+    names = [f"clock{index}" for index in range(30)]
+    release = threading.Event()
+    started = []
+
+    def blocked_download(clock_name, dir):
+        started.append(clock_name)
+        # The first download completes; its progress report is then interrupted.
+        if len(started) > 1:
+            release.wait(timeout=10)
+
+    def interrupt(completed, total):
+        if completed:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr("pyaging.utils._hf._prefetch_one", blocked_download)
+    threads_before = set(threading.enumerate())
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            prefetch_clock_weights(names, on_progress=interrupt)
+        assert not release.is_set()
+    finally:
+        release.set()
+    for thread in set(threading.enumerate()) - threads_before:
+        thread.join(timeout=10)
+
+    # At most one replacement per worker can have started before the interrupt.
+    assert len(started) <= 2 * _PREFETCH_WORKERS

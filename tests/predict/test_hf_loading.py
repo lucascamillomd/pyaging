@@ -21,7 +21,7 @@ def test_load_clock_downloads_lowercase_hf_file_and_prepares_model(monkeypatch, 
 
     assert result is model
     download_clock_weights.assert_called_once_with("horvath2013", str(tmp_path), logger, indent_level=2)
-    torch_load.assert_called_once_with(returned_path, weights_only=False, map_location="cpu")
+    torch_load.assert_called_once_with(returned_path, weights_only=False, map_location="cpu", mmap=True)
     assert model.to.call_args_list == [call(torch.float64), call("cuda")]
     model.eval.assert_called_once_with()
 
@@ -80,3 +80,19 @@ def test_load_clock_metadata_downloads_hf_file_and_loads_returned_path(monkeypat
     assert result["horvath2013"] is not metadata["horvath2013"]
     download_hf_file.assert_called_once_with("all_clock_metadata.pt", str(tmp_path), logger, indent_level=2)
     torch_load.assert_called_once_with(returned_path, weights_only=True)
+
+
+@pytest.mark.parametrize("zip_format", [True, False], ids=["mapped", "legacy-format"])
+def test_load_clock_reads_both_weight_formats_without_writing_to_the_file(monkeypatch, tmp_path, zip_format):
+    path = tmp_path / "clock.pt"
+    saved = torch.nn.Linear(3, 1).double()
+    torch.save(saved, path, _use_new_zipfile_serialization=zip_format)
+    contents = path.read_bytes()
+    monkeypatch.setattr("pyaging.predict._pred_utils.download_clock_weights", Mock(return_value=str(path)))
+
+    clock = load_clock("clock", logger=Mock())
+
+    torch.testing.assert_close(clock.weight, saved.weight, rtol=0, atol=0)
+    with torch.no_grad():
+        clock.weight.zero_()
+    assert path.read_bytes() == contents

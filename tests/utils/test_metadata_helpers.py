@@ -42,6 +42,10 @@ def stored_metadata(monkeypatch, tmp_path):
         "http://dx.doi.org/10.1186/gb-2013-14-10-r115",
         "doi:10.1186/gb-2013-14-10-r115",
         " 10.1186/GB-2013-14-10-R115 ",
+        "doi.org/10.1186/gb-2013-14-10-r115",
+        "https://doi.org/10.1186%2Fgb-2013-14-10-r115",
+        "https://doi.org/10.1186/gb-2013-14-10-r115/",
+        "10.1186/gb-2013-14-10-r115.",
     ],
 )
 def test_find_clock_by_doi_accepts_bare_url_and_differently_cased_dois(stored_metadata, search_doi):
@@ -114,3 +118,15 @@ def test_load_clock_metadata_refuses_arbitrary_pickled_objects(monkeypatch, tmp_
 
     with pytest.raises(pickle.UnpicklingError):
         load_clock_metadata("pyaging_data", Mock())
+
+
+@pytest.mark.parametrize("helper", [cite_clock, get_clock_metadata])
+def test_catalog_text_in_square_brackets_is_shown_literally(monkeypatch, tmp_path, helper):
+    path = tmp_path / "bracketed.pt"
+    torch.save({"hannum": {"clock_name": "hannum", "citation": "Hannum, G. [in press] [/x] (2013)."}}, path)
+    monkeypatch.setattr(utils_module, "download_hf_file", Mock(return_value=str(path)))
+    monkeypatch.delenv("PYAGING_DATA_REVISION", raising=False)
+
+    helper("hannum")
+
+    assert "[in press] [/x]" in _display_output()

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.6
+
+- The clock catalogue has an "Ask AI" column. Its buttons open ChatGPT, Claude or
+  Gemini with a short question about the clock, its training data and when to use it.
+- KNN imputation is much faster when samples from different platforms are merged,
+  and median imputation no longer goes through scikit-learn.
+- `epicv2_probe_aggregation` needs far less extra memory for float32 data and always
+  returns a new frame. Before, it returned the caller's own frame when no probe
+  had a suffix.
+- The live progress display keeps the running clock visible in long runs, updates
+  notebooks only when something changes, is readable on light and dark backgrounds,
+  and works on terminals without Unicode. A run that stops says whether it
+  failed or was interrupted and lists the clocks that finished.
+- Clock weights are memory-mapped while loading, and interrupting a run cancels the
+  downloads that have not started.
+- `bigwig_to_df` accepts `pathlib.Path` objects, `df_to_adata` accepts a repeated
+  name in `metadata_cols`, and tAge preprocessing accepts Ensembl gene IDs with a
+  version suffix.
+- Citation lookup accepts DOIs with percent-encoding, a trailing slash or no URL
+  scheme.
+- The README quickstart passes its text columns as `metadata_cols`; it raised a
+  `TypeError` before.
+- Clock predictions, model weights and packaged medians are unchanged.
+
 ## 0.6.5
 
 - Prediction treats masked measurements as missing. Convert masked entries

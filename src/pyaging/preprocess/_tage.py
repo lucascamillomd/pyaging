@@ -88,7 +88,9 @@ def _map_to_mouse_entrez(df: pd.DataFrame, species: str, mapping: pd.DataFrame) 
     lookup = dict(zip(rows["source_id"], rows["mouse_entrez"], strict=True))
 
     # Entrez IDs read from a CSV arrive as integers, so normalise before lookup.
-    targets = df.columns.astype(str).str.upper().map(lookup)
+    # GENCODE annotations append a version to Ensembl IDs, which the table lacks.
+    names = df.columns.astype(str).str.upper().str.replace(r"^(ENS[A-Z]*G\d+)\.\d+$", r"\1", regex=True)
+    targets = names.map(lookup)
     kept = targets.notna()
 
     mapped = df.loc[:, kept].copy()

@@ -8,6 +8,9 @@
   // an internal link path, not user-facing text worth matching on).
   var SEARCH_EXCLUDE = { notebook: true };
 
+  // Everyday species words, so "mouse blood" finds Mus musculus clocks.
+  var ALIASES = { "homo sapiens": "human", "mus musculus": "mouse", "caenorhabditis elegans": "worm nematode" };
+
   function valuesOf(value) {
     if (value === null || value === undefined || value === "") return [];
     return Array.isArray(value) ? value : [value];
@@ -42,7 +45,8 @@
   }
 
   function filterClocks(clocks, selected, search) {
-    var q = (search || "").trim().toLowerCase();
+    // Every word must match somewhere, in any order and in any field.
+    var words = (search || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
     return clocks.filter(function (c) {
       for (var f in selected) {
         if (!Object.prototype.hasOwnProperty.call(selected, f)) continue;
@@ -56,7 +60,7 @@
           if (!hit) return false;
         }
       }
-      if (q) {
+      if (words.length) {
         var hay = "";
         for (var k in c) {
           if (!Object.prototype.hasOwnProperty.call(c, k) || SEARCH_EXCLUDE[k]) continue;
@@ -64,7 +68,8 @@
             hay += String(val).toLowerCase() + " ";
           });
         }
-        if (hay.indexOf(q) === -1) return false;
+        for (var species in ALIASES) if (hay.indexOf(species) !== -1) hay += ALIASES[species] + " ";
+        for (var w = 0; w < words.length; w++) if (hay.indexOf(words[w]) === -1) return false;
       }
       return true;
     });
@@ -85,8 +90,18 @@
     });
   }
 
-  function defaultOrder(clocks) {
+  // How well a clock's own name matches the query: exact, prefix, inside, elsewhere.
+  function nameRank(clock, search) {
+    var q = (search || "").trim().toLowerCase().replace(/\s+/g, "");
+    var i = q ? String(clock.clock_name || "").toLowerCase().indexOf(q) : -1;
+    if (i === -1) return 3;
+    return i > 0 ? 2 : String(clock.clock_name).length === q.length ? 0 : 1;
+  }
+
+  function defaultOrder(clocks, search) {
     return clocks.slice().sort(function (a, b) {
+      var byName = nameRank(a, search) - nameRank(b, search);
+      if (byName) return byName;
       var aVerified = String(a.approved_by_author || "").toLowerCase() === "by authors" ? 0 : 1;
       var bVerified = String(b.approved_by_author || "").toLowerCase() === "by authors" ? 0 : 1;
       if (aVerified !== bVerified) return aVerified - bVerified;
@@ -107,11 +122,33 @@
     return lines.join("\n");
   }
 
+  // ---------- "Ask AI" links ----------
+  // A short question about one clock, built only from its catalogue entry.
+  function askPrompt(clock) {
+    var known = [clock.data_type, clock.year, clock.doi].map(function (v) { return formatValue(v); }).filter(Boolean);
+    return 'Concisely describe the "' + clock.clock_name + '" aging clock or biomarker' +
+      (known.length ? " (" + known.join(", ") + ")" : "") +
+      ": what it predicts, its training data, how it works, when to use it and its main limitations." +
+      " Say so if you are unsure of anything.";
+  }
+
+  // ChatGPT and Claude take the question in the URL. Gemini has no reliable
+  // way to do that, so its question is copied for the reader to paste.
+  function askLinks(clock) {
+    var prompt = askPrompt(clock), q = encodeURIComponent(prompt);
+    return [
+      { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com/?q=" + q, prompt: prompt, copy: false },
+      { id: "claude", name: "Claude", url: "https://claude.ai/new?q=" + q, prompt: prompt, copy: false },
+      { id: "gemini", name: "Gemini", url: "https://gemini.google.com/app", prompt: prompt, copy: true },
+    ];
+  }
+
   var api = {
     FACET_FIELDS: FACET_FIELDS, NUMERIC: NUMERIC,
     valuesOf: valuesOf, formatValue: formatValue,
     computeFacets: computeFacets, filterClocks: filterClocks,
     sortClocks: sortClocks, defaultOrder: defaultOrder, toCSV: toCSV,
+    askPrompt: askPrompt, askLinks: askLinks,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.ClockExplorerCore = api;
