@@ -36,7 +36,7 @@ jobs:
           test "${GITHUB_REF_NAME}" = "v${version}"
       - run: uv run --no-sync pytest -m "not full_catalog and not online"
       - run: uv build
-      - run: uvx twine check dist/*
+      - run: uvx twine==7.0.0 check dist/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: distributions

@@ -142,7 +142,12 @@ def _load_clock_impl(clock_name: str, device: str, dir: str, logger, indent_leve
 
     # Restore on CPU even when the weights were saved from a CUDA device. The
     # explicit transfer below then respects the caller's selected device.
-    clock = torch.load(weights_path, weights_only=False, map_location="cpu")
+    # Mapping the file avoids a second copy of the weights in memory.
+    try:
+        clock = torch.load(weights_path, weights_only=False, map_location="cpu", mmap=True)
+    except RuntimeError:
+        # Files in PyTorch's older, non-zip format cannot be mapped.
+        clock = torch.load(weights_path, weights_only=False, map_location="cpu")
 
     clock.to(torch.float64)
     clock.to(device)

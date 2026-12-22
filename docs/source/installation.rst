@@ -41,7 +41,7 @@ To use histone mark clocks, you need to install pyaging with the optional pyBigW
 
 .. code-block:: bash
 
-    pip install pyaging[histone]
+    pip install "pyaging[histone]"
 
 When installing from a cloned repository with uv and optional dependencies:
 
@@ -55,7 +55,7 @@ Or from source:
 
 .. code-block:: bash
 
-    pip install git+https://github.com/lucascamillomd/pyaging#egg=pyaging[histone]
+    pip install "pyaging[histone] @ git+https://github.com/lucascamillomd/pyaging"
 
 Pinning the clock weights
 -------------------------
@@ -70,7 +70,7 @@ Set ``PYAGING_DATA_REVISION`` to a release tag to pin every download to one revi
 
 .. code-block:: bash
 
-    PYAGING_DATA_REVISION=v0.5.0 python my_analysis.py
+    PYAGING_DATA_REVISION=v0.6.2 python my_analysis.py
 
 Equivalently, from inside Python, before the first ``predict_age`` call:
 
@@ -78,7 +78,7 @@ Equivalently, from inside Python, before the first ``predict_age`` call:
 
     import os
 
-    os.environ["PYAGING_DATA_REVISION"] = "v0.5.0"
+    os.environ["PYAGING_DATA_REVISION"] = "v0.6.2"
 
 The variable is read at call time, so it also accepts any commit SHA. Pin it whenever an
 analysis has to stay reproducible. Choose an existing data tag compatible with the package,

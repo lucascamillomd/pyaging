@@ -2,7 +2,7 @@
 
 import warnings
 import weakref
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import anndata
 import numpy as np
@@ -556,7 +556,7 @@ def test_weights_for_several_uncached_clocks_are_prefetched_once(monkeypatch):
         _adata([[1.0]], ["a"]), ["First", "second", "third"], dir="somewhere", verbose=False, clock_cache=cache
     )
 
-    prefetch.assert_called_once_with(["first", "third"], "somewhere")
+    prefetch.assert_called_once_with(["first", "third"], "somewhere", on_progress=ANY)
 
 
 @pytest.mark.parametrize("clock_names", ["first", ["first", "FIRST"]])

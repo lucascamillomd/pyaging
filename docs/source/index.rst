@@ -6,7 +6,7 @@
 
 .. raw:: html
 
-   <div class="pyaging-hero-logo-wrap"><img class="pyaging-hero-logo" src="_static/logo.png" alt="pyaging logo"></div>
+   <div class="pyaging-hero-logo-wrap"><img class="pyaging-hero-logo" src="_static/logo-208.png" alt="pyaging logo"></div>
 
 pyaging
 =======
@@ -18,7 +18,7 @@ pyaging
      240 clocks and biomarkers spanning DNA methylation, histone marks, chromatin
      accessibility, transcriptomics (absolute and cohort-relative), proteomics, and blood
      chemistry, all through the same PyTorch-based interface.</p>
-     <div class="pyaging-install"><code>pip install pyaging</code></div>
+     <div class="pyaging-install"><code>pip install pyaging</code><button class="pyaging-copy" type="button" onclick="var b = this; navigator.clipboard.writeText('pip install pyaging').then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1600); })">Copy</button></div>
      <p class="pyaging-specline">240 clocks · 6 data types · PyTorch · MIT ·
      <a href="https://doi.org/10.1093/bioinformatics/btae200">Bioinformatics (2024)</a></p>
    </div>
@@ -50,7 +50,8 @@ pyaging
 
       Source, issues, and contributions.
 
-.. image:: ../_static/pyaging_graphical_abstract.png
+.. image:: ../_static/pyaging_graphical_abstract.webp
+   :loading: lazy
    :align: center
    :alt: pyaging graphical abstract
    :class: pyaging-abstract

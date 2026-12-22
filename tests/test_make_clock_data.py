@@ -220,3 +220,24 @@ def test_committed_glossary_csv_matches_json():
     # one data row per clock
     data_rows = reader[1:]
     assert len(data_rows) == len(rows), f"CSV has {len(data_rows)} rows, JSON has {len(rows)}"
+
+
+def test_committed_catalogue_matches_the_clock_registry():
+    """The website must show the metadata that ships with the clocks."""
+    with open(os.path.join(REPO_ROOT, "clocks", "metadata", "clock_metadata.json"), encoding="utf-8") as fh:
+        registry = json.load(fh)
+    rows = {row["clock_name"]: row for row in _load_rows()}
+    assert rows.keys() == registry.keys()
+
+    differences = []
+    for name, entry in registry.items():
+        expected = {field: entry[field] for field in make_clock_data.FIELDS if field in entry}
+        expected["data_type"] = make_clock_data._data_type(entry["data_type"])
+        expected["approved_by_author"] = make_clock_data._approval(entry["approved_by_author"])
+        expected["research_only"] = make_clock_data._research_only(entry["research_only"])
+        differences += [
+            f"{name}.{field}: {rows[name][field]!r} != {value!r}"
+            for field, value in expected.items()
+            if rows[name][field] != value
+        ]
+    assert not differences

@@ -126,6 +126,11 @@ def _as_array(v):
     return v
 
 
+def _data_type(v):
+    # The catalogue uses the name readers look for; the package keeps its own.
+    return "blood chemistry" if v == "clinical biomarkers" else v
+
+
 def _csv_value(v):
     return " | ".join(map(str, v)) if isinstance(v, list) else v
 
@@ -141,8 +146,7 @@ def generate(metadata_path=None):
         for f in FIELDS:
             value = m.get(f)
             row[f] = _finite(_as_array(value)) if f in ARRAY_FIELDS else _finite(_shorten(value))
-        if row["data_type"] == "clinical biomarkers":
-            row["data_type"] = "blood chemistry"
+        row["data_type"] = _data_type(row["data_type"])
         row["approved_by_author"] = _approval(m.get("approved_by_author"))
         row["research_only"] = _research_only(m.get("research_only"))
         row["notebook"] = f"clock_notebooks/{name}.html"

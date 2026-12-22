@@ -136,7 +136,7 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers --strict-config --import-mode=importlib -m 'not full_catalog and not online'"
 xfail_strict = true
 markers = [
-    "full_catalog: downloads and validates the complete clock catalog (~25 GiB)",
+    "full_catalog: checks every clock against its pinned predictions; needs all weights in clocks/weights",
     "online: accesses public remote services",
 ]
 

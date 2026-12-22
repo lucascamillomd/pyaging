@@ -15,6 +15,10 @@ background is frontend-controlled (white in VS Code dark mode) and which
 leaves an empty output slot behind. The summary replaces the animation in the
 same output, so a finished cell holds exactly one themed block. Terminals use
 rich's native Live with a transient region and a printed summary.
+
+A long run shows a window around the running clock while it is live, and every
+clock in the summary. Output streams that cannot encode the symbols (Windows
+code pages, for instance) get ASCII ones.
 """
 
 import contextlib
@@ -37,12 +41,13 @@ from rich.progress_bar import ProgressBar
 from rich.table import Table
 from rich.text import Text
 
+# Mid-tones with at least 3:1 contrast on white and on dark notebook or
+# terminal backgrounds, since the display cannot tell which one it is on.
 TEAL = "#178fa0"
-TEAL_BRIGHT = "#7adfec"
-SAND = "#efc53f"
-GREEN = "#2fbf71"
+SAND = "#b8860b"
+GREEN = "#23995a"
 RED = "#e5484d"
-MUTED = "#8a93a1"
+MUTED = "#7a8290"
 TRACK = "#3a4351"
 
 # Claude Code's spinner: ping-pong sparkle frames at 120 ms per frame, and
@@ -51,6 +56,10 @@ _SPARKLE_BASE = ["·", "✢", "✳", "✶", "✻", "✽"] if sys.platform == "da
 SPARKLE_FRAMES = _SPARKLE_BASE + _SPARKLE_BASE[::-1]
 DOT = "⏺" if sys.platform == "darwin" else "●"
 ELBOW = "⎿"
+_ASCII = {DOT: "*", ELBOW: "-", "○": "-", "·": "-", "…": "...", "⚠": "!", "×": "x"}
+
+# Lines a notebook animation may use; terminals use their own height.
+_NOTEBOOK_LINES = 24
 
 _console = Console()
 _hf_bars_disabled = ContextVar("pyaging_hf_bars_disabled", default=False)
@@ -80,7 +89,7 @@ class Shimmer:
     the message rests between sweeps - same cycle Claude Code uses.
     """
 
-    def __init__(self, message: str, base: str | None = TEAL, glow: str = f"bold {TEAL_BRIGHT}"):
+    def __init__(self, message: str, base: str | None = TEAL, glow: str = "bold"):
         self.message = message
         self.base = base
         self.glow = glow
@@ -93,13 +102,38 @@ class Shimmer:
         for index, char in enumerate(self.message):
             base = self.base if self.base else None
             text.append(char, style=self.glow if abs(index - position) <= 1 else base)
-        yield text
+        yield _cropped(text)
 
     def __rich_measure__(self, console, options):
         from rich.measure import Measurement
 
         width = len(self.message)
         return Measurement(width, width)
+
+
+def _encodes(console: Console, text: str) -> bool:
+    """Whether the console's stream can represent ``text``."""
+    try:
+        text.encode(console.encoding)
+    except (UnicodeEncodeError, LookupError):
+        return False
+    return True
+
+
+def _print(console: Console, renderable):
+    """Print, replacing characters that the output stream cannot encode.
+
+    Redirected output on Windows uses a legacy code page, where writing a
+    status symbol would otherwise raise and abort the pipeline.
+    """
+    with console.capture() as captured:
+        console.print(renderable)
+    text = captured.get()
+    if _encodes(console, text):
+        console.print(renderable)
+        return
+    console.file.write("".join(c if _encodes(console, c) else _ASCII.get(c, "?") for c in text))
+    console.file.flush()
 
 
 def display_enabled(verbose) -> bool:
@@ -181,6 +215,7 @@ class _JupyterRegion:
         self.console = console
         self.renderable = renderable
         self._handle = None
+        self._frame = None
         self._stop = threading.Event()
         self._thread = None
 
@@ -191,7 +226,8 @@ class _JupyterRegion:
     def start(self):
         from IPython.display import HTML, display
 
-        self._handle = display(HTML(self._html(self.renderable)), display_id=True)
+        self._frame = self._html(self.renderable)
+        self._handle = display(HTML(self._frame), display_id=True)
         self._thread = threading.Thread(target=self._refresh_loop, daemon=True)
         self._thread.start()
 
@@ -201,7 +237,11 @@ class _JupyterRegion:
         while not self._stop.wait(0.08):
             # a failed frame must never kill the run
             with contextlib.suppress(Exception):
-                self._handle.update(HTML(self._html(self.renderable)))
+                frame = self._html(self.renderable)
+                # Every update travels to the browser, so send changes only.
+                if frame != self._frame:
+                    self._handle.update(HTML(frame))
+                    self._frame = frame
 
     def close(self, final=None):
         self._stop.set()
@@ -227,7 +267,7 @@ class _TerminalRegion:
     def close(self, final=None):
         self._live.stop()
         if final is not None:
-            self.console.print(final)
+            _print(self.console, final)
 
 
 class _PlainRegion:
@@ -240,11 +280,11 @@ class _PlainRegion:
     def start(self):
         intro = getattr(self.renderable, "plain_intro", None)
         if intro is not None:
-            self.console.print(intro())
+            _print(self.console, intro())
 
     def close(self, final=None):
         if final is not None:
-            self.console.print(final)
+            _print(self.console, final)
 
 
 class _NullRegion:
@@ -265,9 +305,34 @@ def _make_region(console: Console, renderable, enabled: bool = True):
         return _NullRegion(console, renderable)
     if console.is_jupyter and _render_segments is not None:
         return _JupyterRegion(console, renderable)
-    if console.is_interactive:
+    if console.is_interactive and _encodes(console, "".join(SPARKLE_FRAMES) + "".join(_ASCII)):
         return _TerminalRegion(console, renderable)
     return _PlainRegion(console, renderable)
+
+
+def _failure_text(exc_type, exc, label: str):
+    """Headline and detail for a run that ended in an exception."""
+    if issubclass(exc_type, KeyboardInterrupt):
+        return Text.assemble((f"{DOT} ", f"bold {SAND}"), (f"{label} interrupted", SAND)), ""
+    exc_text = str(exc).strip() if exc is not None else ""
+    return Text.assemble((f"{DOT} ", f"bold {RED}"), (f"{label} failed", RED)), exc_text
+
+
+def _cropped(text: Text) -> Text:
+    """Keep ``text`` on one line, ending in an ellipsis where space runs out."""
+    text.no_wrap = True
+    text.overflow = "ellipsis"
+    return text
+
+
+def _live_grid(*cells):
+    """One animated line. Cropped text gives way first; spinners, bars and counts keep their width."""
+    grid = Table.grid(padding=(0, 1))
+    for cell in cells:
+        flexible = isinstance(cell, Shimmer) or (isinstance(cell, Text) and cell.no_wrap)
+        grid.add_column(no_wrap=not flexible)
+    grid.add_row(*cells)
+    return grid
 
 
 class ClockRunDisplay:
@@ -283,6 +348,7 @@ class ClockRunDisplay:
             for name in self.order
         }
         self.started = time.perf_counter()
+        self._fetching = None
         self._summary = None
         self._spinner = Sparkle()
         self._region = _make_region(self.console, self, enabled=enabled)
@@ -301,25 +367,33 @@ class ClockRunDisplay:
 
     def __exit__(self, exc_type, exc, tb):
         if exc_type is not None:
-            failed = [n for n in self.order if self.rows[n]["status"] == "running"]
-            for name in failed:
+            stopped = [n for n in self.order if self.rows[n]["status"] == "running"]
+            headline, exc_text = _failure_text(exc_type, exc, "predict_age")
+            if stopped:
+                headline.append(f" at {stopped[0]}", style=headline.spans[-1].style)
+            lines = [headline]
+            for name in stopped:
                 self.rows[name]["status"] = "failed"
-            label = failed[0] if failed else "run"
-            exc_text = str(exc).strip() if exc is not None else ""
-            lines = [Text.assemble((f"{DOT} ", f"bold {RED}"), (f"predict_age failed at {label}", RED))]
-            for name in failed:
                 for message in self.rows[name]["warnings"]:
                     if message.strip() != exc_text:
                         lines.append(Text.assemble((f"  {ELBOW} ", MUTED), (message, MUTED)))
             if exc_text:
                 lines.append(Text.assemble((f"  {ELBOW} ", MUTED), (exc_text, RED)))
-            final = Group(*lines)
+            finished = self._finished_lines()
+            if finished:
+                lines.append(Text("  finished clocks are kept in adata.obs", style=MUTED))
+            final = Group(*lines, *finished)
         else:
             final = self._summary
         self._region.close(final)
         return False
 
+    def fetching(self, completed: int, total: int):
+        """Show the shared download that runs before the first clock starts."""
+        self._fetching = (completed, total)
+
     def start_clock(self, name: str, stage: str = "loading weights"):
+        self._fetching = None
         row = self.rows[name]
         row["status"] = "running"
         row["stage"] = stage
@@ -344,6 +418,19 @@ class ClockRunDisplay:
         row["stage"] = ""
         row["progress"] = None
 
+    def _finished_lines(self):
+        """One line per finished clock, each followed by its warnings."""
+        lines = []
+        for name in self.order:
+            row = self.rows[name]
+            if row["status"] != "done":
+                continue
+            seconds = f" ({row['seconds']:.1f}s)" if row["seconds"] is not None else ""
+            lines.append(Text.assemble((f"  {DOT} ", GREEN), (name, "bold"), (seconds, MUTED)))
+            for message in row["warnings"]:
+                lines.append(Text.assemble((f"    {ELBOW} ", MUTED), ("⚠ ", SAND), (message, MUTED)))
+        return lines
+
     def finish(self, n_samples: int):
         """Compose the summary that replaces the animation on completion."""
         if not self.enabled:
@@ -356,56 +443,95 @@ class ClockRunDisplay:
                 ("predict_age", "bold"),
                 (
                     f" · {len(done)} clock{'s' if len(done) != 1 else ''}"
-                    f" · {n_samples} samples · {elapsed:.1f}s · {self.device}",
+                    f" · {n_samples} sample{'s' if n_samples != 1 else ''} · {elapsed:.1f}s · {self.device}",
                     MUTED,
                 ),
                 (" · results in adata.obs", MUTED),
             )
         ]
-        for name in self.order:
-            row = self.rows[name]
-            if row["status"] != "done":
-                continue
-            seconds = f" ({row['seconds']:.1f}s)" if row["seconds"] is not None else ""
-            lines.append(Text.assemble((f"  {DOT} ", GREEN), (name, "bold"), (seconds, MUTED)))
-            for message in row["warnings"]:
-                lines.append(Text.assemble((f"    {ELBOW} ", MUTED), ("⚠ ", SAND), (message, MUTED)))
-        self._summary = Group(*lines)
+        self._summary = Group(*lines, *self._finished_lines())
 
     # -- rendering ----------------------------------------------------------
+    def _live_line(self, name: str):
+        """A clock's own line while the run is live; its warnings are counted, not quoted."""
+        row = self.rows[name]
+        if row["status"] == "pending":
+            return Text.assemble(("  ○ ", MUTED), (name, MUTED))
+        if row["status"] == "running":
+            cells = [Text(" "), self._spinner, _cropped(Text(name, style="bold")), Shimmer(row["stage"])]
+            progress = row["progress"]
+            if progress and progress[1] > 1:
+                completed, total = progress
+                cells.append(_bar(completed, total, width=16))
+                cells.append(Text(f"{completed}/{total}", style=MUTED))
+            return _live_grid(*cells)
+        if row["status"] == "failed":
+            return Text.assemble((f"  {DOT} ", f"bold {RED}"), (name, "bold"), (" stopped", RED))
+        seconds = f" ({row['seconds']:.1f}s)" if row["seconds"] is not None else ""
+        line = Text.assemble((f"  {DOT} ", GREEN), (name, "bold"), (seconds, MUTED))
+        if row["warnings"]:
+            line.append(f"  ⚠ {len(row['warnings'])}", style=SAND)
+        return line
+
+    def _live_rows(self, room: int):
+        """The clock lines that fit in ``room``, always including the running clock."""
+        done, running, pending = [], [], []
+        for name in self.order:
+            status = self.rows[name]["status"]
+            (done if status == "done" else pending if status == "pending" else running).append(name)
+        active = []
+        for name in running:
+            active.append(self._live_line(name))
+            for message in self.rows[name]["warnings"]:
+                one_line = " ".join(message.split())
+                active.append(Text.assemble((f"    {ELBOW} ", MUTED), ("⚠ ", SAND), (one_line, MUTED)))
+        active = active[: max(room, 1)]
+
+        room -= len(active)
+        if len(done) + len(pending) > room:
+            # Collapsed groups need a line each. Show what comes next, then as
+            # many of the latest results as fit.
+            room = max(room - (len(done) > 0) - (len(pending) > 0), 0)
+            shown_pending = min(len(pending), max(room - len(done), min(3, room)))
+            shown_done = min(len(done), room - shown_pending)
+        else:
+            shown_pending, shown_done = len(pending), len(done)
+
+        hidden = len(done) - shown_done
+        if hidden:
+            yield Text.assemble((f"  {DOT} ", GREEN), (f"{hidden} finished earlier", MUTED))
+        for name in done[hidden:]:
+            yield self._live_line(name)
+        yield from active
+        for name in pending[:shown_pending]:
+            yield self._live_line(name)
+        if len(pending) > shown_pending:
+            yield Text(f"  ○ {len(pending) - shown_pending} more to run", style=MUTED)
+
     def __rich_console__(self, console, options):
         done_count = sum(1 for n in self.order if self.rows[n]["status"] == "done")
         elapsed = time.perf_counter() - self.started
-        header = Table.grid(padding=(0, 1))
-        header.add_row(
+        yield _live_grid(
             self._spinner,
-            Text.assemble(("predict_age", "bold"), (f" · {self.device}", MUTED)),
+            _cropped(Text.assemble(("predict_age", "bold"), (f" · {self.device}", MUTED))),
             _bar(done_count, len(self.order), width=18),
             Text(f"{done_count}/{len(self.order)} clocks · {elapsed:.0f}s", style=MUTED),
         )
-        yield header
-        for name in self.order:
-            row = self.rows[name]
-            if row["status"] == "pending":
-                yield Text.assemble(("  ○ ", MUTED), (name, MUTED))
-            elif row["status"] == "running":
-                grid = Table.grid(padding=(0, 1))
-                cells = [Text("  "), self._spinner, Text(name, style="bold"), Shimmer(row["stage"])]
-                progress = row["progress"]
-                if progress and progress[1] > 1:
-                    completed, total = progress
-                    cells.append(_bar(completed, total, width=16))
-                    cells.append(Text(f"{completed}/{total}", style=MUTED))
-                grid.add_row(*cells)
-                yield grid
-            elif row["status"] == "failed":
-                yield Text.assemble((f"  {DOT} ", f"bold {RED}"), (name, "bold"), (" failed", RED))
-            else:
-                seconds = f" ({row['seconds']:.1f}s)" if row["seconds"] is not None else ""
-                yield Text.assemble((f"  {DOT} ", GREEN), (name, "bold"), (seconds, MUTED))
-            if row["status"] in ("running", "done"):
-                for message in row["warnings"]:
-                    yield Text.assemble((f"    {ELBOW} ", MUTED), ("⚠ ", SAND), (message, MUTED))
+        # The header takes one line, and the cursor rests on another.
+        lines = _NOTEBOOK_LINES if console.is_jupyter else console.height
+        fetching = self._fetching
+        if fetching is not None:
+            lines -= 1
+            completed, total = fetching
+            yield _live_grid(
+                Text(" "),
+                self._spinner,
+                Shimmer("downloading weights"),
+                _bar(completed, total, width=16),
+                Text(f"{completed}/{total}", style=MUTED),
+            )
+        for line in self._live_rows(lines - 2):
+            yield _cropped(line) if isinstance(line, Text) else line
 
 
 class SimpleStep:
@@ -435,8 +561,8 @@ class SimpleStep:
 
     def __exit__(self, exc_type, exc, tb):
         if exc_type is not None:
-            exc_text = str(exc).strip() if exc is not None else ""
-            lines = [Text.assemble((f"{DOT} ", f"bold {RED}"), (f"{self.label} failed", RED))]
+            headline, exc_text = _failure_text(exc_type, exc, self.label)
+            lines = [headline]
             for message in self.warnings:
                 if message.strip() != exc_text:
                     lines.append(Text.assemble((f"  {ELBOW} ", MUTED), (message, MUTED)))
@@ -473,17 +599,15 @@ class SimpleStep:
         if self._region is not None:
             self._final = text
         else:
-            self.console.print(text)
+            _print(self.console, text)
 
     def __rich_console__(self, console, options):
         elapsed = time.perf_counter() - self.started
-        grid = Table.grid(padding=(0, 1))
-        grid.add_row(
+        yield _live_grid(
             self._spinner,
-            Shimmer(self.label, base=None, glow=f"bold {TEAL_BRIGHT}"),
+            Shimmer(self.label, base=None, glow=f"bold {TEAL}"),
             _bar(0, None, width=18, pulse=True),
             Text(f"{elapsed:.0f}s", style=MUTED),
         )
-        yield grid
         for message in self.warnings:
             yield Text.assemble((f"  {ELBOW} ", MUTED), ("⚠ ", SAND), (message, MUTED))

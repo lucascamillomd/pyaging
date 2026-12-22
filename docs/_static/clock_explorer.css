@@ -3,7 +3,14 @@
    approval badge. */
 .ce-root { --ce-primary: var(--color-brand-primary, #3a7ca5); --ce-border: var(--color-background-border, #e2e8f0);
   --ce-surface: var(--color-background-secondary, #f6f8fa); --ce-muted: var(--color-foreground-muted, #6b7a8d);
+  --ce-on-primary: #fff; --ce-field-border: #858c96; --ce-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   font-size: 0.9rem; }
+/* The dark theme's brand blue is light, so text on it has to be ink. */
+body[data-theme="dark"] .ce-root { --ce-on-primary: #132238; --ce-field-border: #737983; }
+@media (prefers-color-scheme: dark) {
+  body[data-theme="auto"] .ce-root { --ce-on-primary: #132238; --ce-field-border: #737983; }
+}
+.ce-root :focus-visible { outline: 2px solid var(--ce-primary); outline-offset: 2px; }
 
 /* Controls block: search/sort/view + filter bar + active chips. The table
    itself scrolls inside a bounded box (.ce-scroll), so these controls stay put
@@ -11,20 +18,20 @@
    ancestor's overflow would trap it anyway). */
 .ce-controls { padding-bottom: 4px; }
 
-/* Most-downloaded leaderboard: one labeled row of ranked chips per data type.
-   Ranks in sand, download counts in teal — the package's signature tri-color. */
+/* Most-downloaded leaderboard: one tab per data type over one row of ranked
+   chips, so search and the table stay on the first screen. */
 .ce-lead { margin-bottom: 14px; }
-.ce-lead-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em;
-  color: var(--ce-muted); margin-bottom: 8px; }
-.ce-lead-typerow { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
-.ce-lead-typerow + .ce-lead-typerow { border-top: 1px dashed var(--ce-border); }
-.ce-lead-type { flex: none; width: 12.5rem; font-size: 0.78rem; font-weight: 600;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ce-lead-chips { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap;
-  align-items: center; gap: 5px; }
+.ce-lead-head { display: flex; align-items: center; gap: 6px 14px; margin-bottom: 8px; }
+.ce-lead-label { flex: none; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ce-muted); }
+.ce-lead-tabs { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.ce-lead-tab { padding: 5px 10px; border: 0; border-radius: 7px; background: none; color: var(--color-foreground-secondary, #5a5c63);
+  font: inherit; font-size: 0.8rem; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
+.ce-lead-tab:hover { background: var(--ce-surface); color: inherit; }
+.ce-lead-tab[aria-pressed="true"] { background: var(--ce-surface); color: var(--ce-primary); font-weight: 600; }
+.ce-lead-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 57px; align-content: flex-start; }
 .ce-lead-chip { display: inline-flex; align-items: center; gap: 7px; padding: 3px 5px;
   border: 1px solid var(--ce-border); border-radius: 999px; background: var(--color-background-primary, #fff);
-  cursor: pointer; font-size: 0.78rem; color: inherit; }
+  cursor: pointer; font-size: 0.78rem; color: inherit; transition: border-color 0.15s ease; }
 .ce-lead-chip:hover { border-color: var(--ce-primary); }
 .ce-lead-rank { flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 17px; height: 17px; border-radius: 50%; background: #efc53f; color: #132238;
@@ -38,8 +45,11 @@ body[data-theme="dark"] .ce-lead-metric { background: rgba(53, 176, 192, 0.18); 
   body[data-theme="auto"] .ce-lead-metric { background: rgba(53, 176, 192, 0.18); color: #6fd3e0; }
 }
 @media (max-width: 820px) {
-  .ce-lead-typerow { flex-direction: column; align-items: flex-start; gap: 4px; }
-  .ce-lead-type { width: auto; }
+  .ce-lead-head { align-items: flex-start; flex-direction: column; }
+  /* One swipeable line each, bleeding to the screen edge. */
+  .ce-lead-tabs, .ce-lead-chips { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; min-height: 0;
+    scrollbar-width: none; padding: 3px; margin: -3px; }
+  .ce-lead-tab, .ce-lead-chip { flex: none; min-height: 32px; }
 }
 /* Signature tri-color rule closes the controls block, echoing the page titles. */
 .ce-controls::after {
@@ -55,13 +65,16 @@ body[data-theme="dark"] .ce-controls::after {
   }
 }
 .ce-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
-.ce-search { flex: 1 1 240px; min-width: 200px; padding: 8px 12px; border: 1px solid var(--ce-border);
+/* Fields need a border that is itself visible (3:1); buttons are named by their text. */
+.ce-search { flex: 1 1 240px; min-width: 200px; padding: 8px 12px; border: 1px solid var(--ce-field-border);
   border-radius: 8px; background: var(--color-background-primary, #fff); color: inherit; }
 .ce-btn { padding: 7px 12px; border: 1px solid var(--ce-border); border-radius: 8px; background: var(--ce-surface);
   color: inherit; cursor: pointer; line-height: 1; }
 .ce-btn:hover { border-color: var(--ce-primary); }
-.ce-btn.active { background: var(--ce-primary); color: #fff; border-color: var(--ce-primary); }
-.ce-sort { padding: 7px 10px; border: 1px solid var(--ce-border); border-radius: 8px; background: var(--ce-surface); color: inherit; }
+.ce-btn { transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease; }
+.ce-btn.active { background: var(--ce-primary); color: var(--ce-on-primary); border-color: var(--ce-primary); }
+.ce-search::placeholder, .ce-filter-search::placeholder { color: var(--color-foreground-secondary, #5a5c63); opacity: 1; }
+.ce-sort { padding: 7px 10px; border: 1px solid var(--ce-field-border); border-radius: 8px; background: var(--ce-surface); color: inherit; }
 .ce-count { margin-left: auto; color: var(--ce-muted); font-size: 0.85rem; }
 
 .ce-main { display: block; }
@@ -70,14 +83,18 @@ body[data-theme="dark"] .ce-controls::after {
 .ce-filterbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .ce-filter { position: relative; }
 .ce-filter-btn { display: inline-flex; align-items: center; gap: 6px; }
-.ce-filter-caret { opacity: 0.6; font-size: 0.75rem; }
+.ce-filter-caret { font-size: 0; width: 6px; height: 6px; margin: -3px 2px 0; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  opacity: 0.75; transform: rotate(45deg); transition: transform 0.18s var(--ce-ease); }
+.ce-filter-btn[aria-expanded="true"] .ce-filter-caret { transform: translateY(3px) rotate(225deg); }
 .ce-filter-badge { display: inline-flex; min-width: 18px; height: 18px; padding: 0 5px; align-items: center;
-  justify-content: center; border-radius: 999px; background: var(--ce-primary); color: #fff; font-size: 0.7rem;
+  justify-content: center; border-radius: 999px; background: var(--ce-on-primary); color: var(--ce-primary); font-weight: 700; font-size: 0.7rem;
   font-variant-numeric: tabular-nums; }
 .ce-filter-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: 260px; max-width: 80vw;
   background: var(--color-background-primary, #fff); border: 1px solid var(--ce-border); border-radius: 10px;
-  box-shadow: 0 6px 24px rgba(11, 27, 43, 0.16); padding: 8px; }
-.ce-filter-search { width: 100%; box-sizing: border-box; padding: 6px 9px; border: 1px solid var(--ce-border);
+  box-shadow: 0 6px 24px rgba(11, 27, 43, 0.16); padding: 8px;
+  transform-origin: top left; animation: ce-pop 0.14s var(--ce-ease); }
+@keyframes ce-pop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+.ce-filter-search { width: 100%; box-sizing: border-box; padding: 6px 9px; border: 1px solid var(--ce-field-border);
   border-radius: 7px; background: var(--color-background-primary, #fff); color: inherit; margin-bottom: 6px; }
 .ce-filter-list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
 .ce-filter-opt { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
@@ -92,29 +109,57 @@ body[data-theme="dark"] .ce-controls::after {
   background: var(--ce-surface); border: 1px solid var(--ce-border); font-size: 0.8rem; }
 .ce-active-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .ce-active-x { cursor: pointer; border: none; background: none; color: var(--ce-muted); font-size: 1rem; line-height: 1;
-  padding: 0 4px; }
+  min-width: 24px; min-height: 24px; padding: 0; border-radius: 50%; }
 .ce-active-x:hover { color: var(--ce-primary); }
 
 /* Bounded scroll box: the 170+ rows scroll here, not the page, so the sticky
    <thead> pins against this container and the controls above stay visible. */
-.ce-scroll { max-height: 72vh; max-width: 100%; overflow: auto; border: 1px solid var(--ce-border); border-radius: 10px; }
-.ce-table { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: 0.85rem; }
+.ce-scroll { max-height: 72vh; max-width: 100%; overflow: auto; border: 1px solid var(--ce-border); border-radius: 10px;
+  container-type: inline-size; }
+/* Fade on the right edge while more columns are hidden there. */
+.ce-body { position: relative; }
+.ce-body::after { content: ""; position: absolute; inset: 1px 1px 1px auto; width: 24px; border-radius: 0 10px 10px 0; pointer-events: none;
+  z-index: 3; opacity: 0; background: linear-gradient(90deg, transparent, var(--color-background-primary, #fff)); transition: opacity 0.2s ease; }
+.ce-body.has-more::after { opacity: 1; }
+.ce-table { width: 100%; border-collapse: separate; border-spacing: 0; white-space: nowrap; font-size: 0.85rem; }
 .ce-table th, .ce-table td { padding: 5px 10px; text-align: left; border-bottom: 1px solid var(--ce-border); }
 .ce-table thead th { padding-top: 8px; padding-bottom: 8px; }
-.ce-table .ce-col-clock { min-width: 12rem; font-weight: 600; }
+/* A fixed name column: filtering never shifts the columns beside it, and the
+   few longest names wrap. */
+.ce-table .ce-col-clock { box-sizing: border-box; width: 15rem; min-width: 15rem; max-width: 15rem; font-weight: 600;
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 .ce-table .ce-col-approval, .ce-table .ce-col-num, .ce-table .ce-col-short { width: 1%; }
 .ce-table td.ce-col-short { max-width: 10rem; overflow: hidden; text-overflow: ellipsis; }
 /* Long free-text columns are capped; the row's detail panel has the full
    text, and truncated cells carry it as a hover tooltip. */
 .ce-table .ce-col-long { min-width: 9rem; }
 .ce-table td.ce-col-long { max-width: 13rem; overflow: hidden; text-overflow: ellipsis; }
-.ce-table thead th { position: sticky; top: 0; background: var(--ce-surface); cursor: pointer; user-select: none;
+.ce-table thead th { position: sticky; top: 0; background: var(--ce-surface);
   font-weight: 600; z-index: 1; }
-.ce-table thead th.sort-asc::after { content: " ▲"; color: var(--ce-primary); }
-.ce-table thead th.sort-desc::after { content: " ▼"; color: var(--ce-primary); }
-.ce-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ce-table thead th:has(.ce-th) { padding: 0; }
+.ce-th { position: relative; width: 100%; padding: 8px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: inherit;
+  white-space: nowrap; cursor: pointer; }
+.ce-root .ce-th:focus-visible { outline-offset: -2px; border-radius: 6px; }
+/* The arrow sits in the cell's padding, so sorting never moves a column. */
+.ce-th::after { content: ""; position: absolute; right: 1px; top: 50%; margin-top: -2px; width: 0; height: 0;
+  border: 3.5px solid transparent; border-bottom: 5px solid var(--ce-primary); border-top: 0; opacity: 0;
+  transition: transform 0.18s var(--ce-ease), opacity 0.15s ease; }
+.ce-th:hover::after { opacity: 0.35; }
+.sort-asc .ce-th::after, .sort-desc .ce-th::after { opacity: 1; }
+.sort-desc .ce-th::after { transform: rotate(180deg); }
+.ce-table .ce-num { text-align: right; font-variant-numeric: tabular-nums; }
 .ce-row { cursor: pointer; }
-.ce-row:hover { background: var(--ce-surface); }
+.ce-row td { transition: background-color 0.12s ease; }
+.ce-row:hover td { background: var(--ce-surface); }
+/* The clock name stays put while the other columns scroll sideways. */
+.ce-table .ce-expander, .ce-table .ce-expander-col, .ce-table .ce-col-clock { position: sticky; left: 0; z-index: 2;
+  background: var(--color-background-primary, #fff); }
+.ce-table .ce-col-clock { left: 34px; }
+.ce-table thead .ce-expander-col, .ce-table thead .ce-col-clock { z-index: 4; background: var(--ce-surface); }
+.ce-body.is-scrolled .ce-col-clock { box-shadow: 1px 0 0 var(--ce-border), 8px 0 10px -8px rgba(11, 27, 43, 0.25); }
+@media (max-width: 820px) {
+  .ce-table .ce-col-clock { min-width: 9.5rem; width: 9.5rem; max-width: 9.5rem; }
+}
 .ce-approval { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 8px;
   font-size: 0.72rem; font-weight: 600; }
 .ce-approval.is-approved { color: #166534; background: #dcfce7; }
@@ -123,14 +168,90 @@ body[data-theme="dark"] .ce-approval.is-approved { color: #bbf7d0; background: #
 @media (prefers-color-scheme: dark) {
   body[data-theme="auto"] .ce-approval.is-approved { color: #bbf7d0; background: #14532d; }
 }
-.ce-expander-col { width: 26px; }
-.ce-caret { display: inline-block; transition: transform 0.15s ease; color: var(--ce-muted); }
-.ce-caret.open { transform: rotate(90deg); color: var(--ce-primary); }
+.ce-table .ce-expander, .ce-table .ce-expander-col { box-sizing: border-box; width: 34px; min-width: 34px; padding: 0 0 0 5px; }
+.ce-caret { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none;
+  color: var(--ce-muted); cursor: pointer; }
+.ce-caret::before { content: ""; width: 6px; height: 6px; margin-left: -2px; border: solid currentColor; border-width: 1.75px 1.75px 0 0;
+  transform: rotate(45deg); transition: transform 0.2s var(--ce-ease); }
+.ce-caret[aria-expanded="true"] { color: var(--ce-primary); }
+.ce-caret[aria-expanded="true"]::before { transform: translate(1px, -2px) rotate(135deg); }
+
+/* Details open in place. The panel is as wide as the visible box, not the
+   table, and stays put when the columns scroll sideways. */
+.ce-table .ce-detail-cell { padding: 0; }
+.ce-detail-wrap { position: sticky; left: 0; width: 100cqi; display: grid; grid-template-rows: 0fr; opacity: 0;
+  transition: grid-template-rows 0.22s var(--ce-ease), opacity 0.18s ease; }
+.ce-detail-row.is-open .ce-detail-wrap { grid-template-rows: 1fr; opacity: 1; }
+.ce-detail { min-height: 0; overflow: hidden; }
+.ce-detail > * { margin-left: 16px; margin-right: 24px; }
+.ce-detail > :first-child { margin-top: 12px; }
+.ce-detail > :last-child { margin-bottom: 14px; }
+/* Room for two columns: prose, code and links beside the metadata. */
+@container (min-width: 760px) {
+  .ce-detail { display: grid; grid-template-columns: minmax(0, 70ch) minmax(300px, 1fr); grid-template-rows: auto auto auto 1fr; column-gap: 16px; }
+  .ce-detail > * { grid-column: 1; }
+  .ce-detail > .ce-detail-grid { grid-column: 2; grid-row: 1 / 5; margin-top: 12px; margin-bottom: 14px; align-content: start; }
+}
+.ce-usage { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: calc(100% - 32px); margin-bottom: 14px;
+  padding: 4px 4px 4px 10px; box-sizing: border-box; border: 1px solid var(--ce-border); border-radius: 8px;
+  background: var(--color-background-primary, #fff); }
+.ce-usage code { overflow-x: auto; white-space: nowrap; border: 0; padding: 0; background: none; font-size: 0.8rem; }
+.ce-copy { flex: none; min-width: 58px; padding: 5px 8px; border: 0; border-radius: 6px; background: var(--ce-surface); color: var(--ce-primary);
+  font: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
+.ce-copy.is-done { background: var(--ce-primary); color: var(--ce-on-primary); }
+
+/* Ask AI: three quiet icons per row, tinted with each assistant's color on
+   hover and focus; the details panel repeats them with names. */
+.ce-sprite { position: absolute; }
+.ce-table .ce-col-ask { width: 1%; padding: 0 8px; }
+.ce-table td.ce-col-ask { padding-left: 2px; } /* lines the first icon up with the heading */
+.ce-ask-link { --ce-tint: #0e8f6f; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 28px; height: 28px; border-radius: 7px; color: var(--ce-muted); text-decoration: none;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
+.ce-ask-link:visited { color: var(--ce-muted); }
+.ce-ask-link.is-claude { --ce-tint: #c15f3c; }
+.ce-ask-link.is-gemini { --ce-tint: #2b7bf0; }
+.ce-ask-link:hover, .ce-ask-link:focus-visible { color: var(--ce-tint); background: color-mix(in srgb, var(--ce-tint) 14%, transparent); }
+body[data-theme="dark"] .ce-ask-link { --ce-tint: #2fc59c; }
+body[data-theme="dark"] .ce-ask-link.is-claude { --ce-tint: #e08a6d; }
+body[data-theme="dark"] .ce-ask-link.is-gemini { --ce-tint: #6aa6ff; }
+@media (prefers-color-scheme: dark) {
+  body[data-theme="auto"] .ce-ask-link { --ce-tint: #2fc59c; }
+  body[data-theme="auto"] .ce-ask-link.is-claude { --ce-tint: #e08a6d; }
+  body[data-theme="auto"] .ce-ask-link.is-gemini { --ce-tint: #6aa6ff; }
+}
+.ce-ask-icon { width: 16px; height: 16px; fill: currentColor; }
+.ce-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.ce-ask-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--ce-muted); }
+.ce-ask .ce-ask-link { width: auto; height: 32px; gap: 6px; padding: 0 10px; border: 1px solid var(--ce-border);
+  background: var(--color-background-primary, #fff); font-size: 0.8rem; font-weight: 600; }
+.ce-ask .ce-ask-link span { color: var(--color-foreground-primary, #000); }
+.ce-ask .ce-ask-link:hover, .ce-ask .ce-ask-link:focus-visible { border-color: var(--ce-tint); }
+
+/* Status message, e.g. after copying a prompt. Ink on both themes. The region
+   is always present, so screen readers announce what is added to it. */
+.ce-toast-region { position: fixed; z-index: 40; inset: auto 16px 24px; display: flex; justify-content: center; pointer-events: none; }
+.ce-toast { box-sizing: border-box; max-width: 440px; padding: 10px 16px; border: 1px solid #3d5170; border-radius: 10px; background: #132238;
+  color: #fff; box-shadow: 0 8px 28px rgba(11, 27, 43, 0.28); pointer-events: auto; animation: ce-toast 0.2s var(--ce-ease);
+  transition: opacity 0.15s ease, transform 0.15s ease; }
+.ce-toast.is-leaving { opacity: 0; transform: translateY(8px); }
+@keyframes ce-toast { from { opacity: 0; transform: translateY(8px); } }
+.ce-toast p { margin: 0; }
+.ce-toast .ce-btn { background: #fff; color: #132238; }
+.ce-toast.has-text { width: 440px; padding: 14px 16px; }
+.ce-toast textarea { display: block; box-sizing: border-box; width: 100%; margin: 10px 0; padding: 8px 10px; border: 1px solid #8fa3bf; border-radius: 7px;
+  background: #fff; color: #132238; font: inherit; font-size: 16px; line-height: 1.4; resize: vertical; }
+
+.ce-empty-box { position: sticky; left: 0; width: 100cqi; box-sizing: border-box; display: flex; flex-direction: column; align-items: center;
+  gap: 8px; padding: 40px 16px; white-space: normal; text-align: center; }
+.ce-empty-box strong { font-size: 1rem; }
+.ce-empty-box span { color: var(--ce-muted); }
+.ce-table .ce-empty { padding: 0; border: 0; }
 
 .ce-detail-row td { background: var(--ce-surface); }
-.ce-detail { padding: 6px 4px 10px; white-space: normal; }
-.ce-notes { margin: 0 0 10px; max-width: 70ch; }
-.ce-detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 18px; margin: 0; }
+.ce-detail { white-space: normal; }
+.ce-notes { margin-top: 0; margin-bottom: 12px; max-width: 70ch; }
+.ce-detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 18px; margin-top: 0; margin-bottom: 0; }
 .ce-detail-grid dt { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--ce-muted); }
 .ce-detail-grid dd { margin: 0 0 6px; }
 .ce-links { margin-top: 10px; display: flex; gap: 14px; }
@@ -141,7 +262,17 @@ body[data-theme="dark"] .ce-approval.is-approved { color: #bbf7d0; background: #
 
 @media (max-width: 820px) {
   .ce-count { margin-left: 0; }
-  .ce-filter-pop { width: 220px; }
+  .ce-filter-pop { width: 260px; }
+}
+/* Touch: 16px text stops iOS zooming the page on focus; targets grow. */
+@media (pointer: coarse) {
+  .ce-search, .ce-sort, .ce-filter-search { font-size: 16px; }
+  .ce-btn, .ce-search, .ce-sort { min-height: 40px; }
+  .ce-filter-opt { min-height: 36px; }
+  .ce-active-x { min-width: 32px; min-height: 32px; }
+  .ce-ask-link { height: 36px; }
+  .ce-ask .ce-ask-link { height: 40px; }
+  .ce-ask-label { flex-basis: 100%; }
 }
 
 /* Hide the static no-JS/SEO fallback (intro note + csv-table) once the Explorer
@@ -163,3 +294,18 @@ body[data-theme="dark"] .ce-approval.is-approved { color: #bbf7d0; background: #
 .ce-fullwidth .content { width: auto; max-width: none; flex: 1 1 auto; min-width: 0; }
 .ce-fullwidth .article-container { max-width: none; min-width: 0; }
 .ce-fullwidth article[role="main"] { max-width: none; min-width: 0; }
+
+/* First paint: hold the space with a skeleton instead of flashing the static
+   table. The class is set by an inline script in clock_glossary.rst and is
+   removed when the app mounts, when loading fails, or after 6 s. */
+.ce-loading #clock-explorer ~ * { display: none; }
+.ce-skeleton { display: none; }
+.ce-loading .ce-skeleton { display: grid; gap: 10px; }
+.ce-skeleton i { height: 34px; border-radius: 8px; background: var(--color-background-secondary, #f6f8fa); animation: ce-pulse 1.2s ease-in-out infinite alternate; }
+.ce-skeleton i:first-child { height: 92px; }
+.ce-skeleton i:last-child { height: 80vh; } /* keeps the footer below the fold, where the app leaves it */
+@keyframes ce-pulse { to { opacity: 0.55; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ce-root *, .ce-root *::before, .ce-root *::after, .ce-skeleton i { animation: none !important; transition: none !important; }
+}

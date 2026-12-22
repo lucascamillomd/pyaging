@@ -1,4 +1,5 @@
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -112,3 +113,12 @@ def test_empty_bigwig_input_is_rejected_before_downloading_metadata(monkeypatch)
     monkeypatch.setattr(_preprocess, "load_ensembl_metadata", unexpected_download)
     with pytest.raises(ValueError, match="at least one"):
         _preprocess.bigwig_to_df([], verbose=False)
+
+
+@pytest.mark.parametrize("as_list", [False, True])
+def test_bigwig_accepts_path_objects(monkeypatch, tmp_path, as_list):
+    path = _write_bigwig(tmp_path / "sample.bw", [("chr1", 100), ("chrX", 100)], [("chr1", [0], [20], [2.0])])
+    _use_genes(monkeypatch, GENES)
+    expected = _preprocess.bigwig_to_df(path, verbose=False)
+    result = _preprocess.bigwig_to_df([Path(path)] if as_list else Path(path), verbose=False)
+    pd.testing.assert_frame_equal(result, expected)

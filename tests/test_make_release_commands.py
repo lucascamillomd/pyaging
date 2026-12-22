@@ -264,6 +264,16 @@ def _tag_locally(project, origin, env):
     _git(project, "tag", "v1.2.4", env=env)
 
 
+def _edit_a_clock_build_script(project, origin, env):
+    (project / "clocks" / "build_clock.py").write_text("changed = True\n")
+
+
+def _fall_behind_origin(project, origin, env):
+    _git(project, "commit", "--allow-empty", "-m", "Someone else's change", env=env)
+    _git(project, "push", "origin", "main", env=env)
+    _git(project, "reset", "--hard", "HEAD~1", env=env)
+
+
 def _tag_on_origin_only(project, origin, env):
     _git(project, "tag", "v1.2.4", env=env)
     _git(project, "push", "origin", "v1.2.4", env=env)
@@ -279,8 +289,19 @@ def _tag_on_origin_only(project, origin, env):
         ("v1.2.4rc1", None, "VERSION"),
         ("v1.2.4", _tag_locally, "already exists"),
         ("v1.2.4", _tag_on_origin_only, "already exists on origin"),
+        ("v1.2.4", _edit_a_clock_build_script, "clocks/build_clock.py"),
+        ("v1.2.4", _fall_behind_origin, "behind origin/main"),
     ],
-    ids=["feature-branch", "bare-version", "two-part", "suffix", "local-tag", "remote-tag"],
+    ids=[
+        "feature-branch",
+        "bare-version",
+        "two-part",
+        "suffix",
+        "local-tag",
+        "remote-tag",
+        "uncommitted-build-script",
+        "behind-origin",
+    ],
 )
 @pytest.mark.parametrize("target", ["release", "release-slim"])
 def test_release_preflight_refuses_before_changing_anything(release_project, target, version, arrange, message):
@@ -294,3 +315,22 @@ def test_release_preflight_refuses_before_changing_anything(release_project, tar
     assert message in result.stdout + result.stderr
     assert not [command for command in _commands(env) if command[0] != "git"]
     assert (project / "src/pyaging/__init__.py").read_text() == '__version__ = "1.2.3"\n'
+
+
+def test_release_can_be_rerun_with_the_files_it_regenerated_still_uncommitted(release_project):
+    project, _, env = release_project
+    for name in ("src/pyaging/__init__.py", "clocks/metadata/clock_metadata.json", "uv.lock"):
+        with (project / name).open("a") as file:
+            file.write("\n")
+    (project / "docs/source/new_page.rst").write_text("")
+    result = _make(project, env, "release-preflight", "VERSION=v1.2.4")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_rebuilt_weights_are_checked_against_pinned_predictions_before_upload(release_project):
+    project, _, env = release_project
+    result = _make(project, {**env, "STUB_UV_FAIL": "full_catalog"}, "release-slim", "VERSION=v1.2.4")
+
+    assert result.returncode != 0
+    assert "Clock catalog tests failed" in result.stdout
+    assert not [command for command in _commands(env) if "clocks/hf_repo_sync.py" in command]

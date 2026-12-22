@@ -19,7 +19,7 @@ from ..logger._live import MUTED, live_step
 from ._files import atomic_output_path
 from ._hf import download_hf_file, get_data_revision
 
-_DOI_PREFIX = re.compile(r"^(?:https?://(?:dx\.|www\.)?doi\.org/|doi:)\s*", re.IGNORECASE)
+_DOI_PREFIX = re.compile(r"^(?:(?:https?://)?(?:dx\.|www\.)?doi\.org/|doi:)\s*", re.IGNORECASE)
 _DOWNLOAD_BLOCK_SIZE = 8192
 
 # revision -> (resolved metadata path, loaded metadata), for the life of the process.
@@ -229,7 +229,8 @@ def find_clock_by_doi(search_doi: str, dir: str = "pyaging_data", verbose: bool 
     ----------
     search_doi : str
         The DOI to search for in the aging clocks' metadata. A bare DOI, a ``doi:`` prefix
-        and ``https://doi.org/`` URLs are all accepted, in any letter case.
+        and ``https://doi.org/`` URLs, with or without the scheme, are all accepted, in any
+        letter case.
     dir : str
         Retained for backward compatibility. Hugging Face files use its standard cache.
 
@@ -278,7 +279,8 @@ def _normalize_doi(doi) -> str | None:
     """Reduce a DOI, DOI URL or ``doi:`` reference to its lowercase bare form."""
     if not isinstance(doi, str):
         return None
-    return _DOI_PREFIX.sub("", doi.strip()).strip().lower() or None
+    # A copied reference can be percent-encoded or carry the sentence's full stop.
+    return _DOI_PREFIX.sub("", unquote(doi).strip()).strip().rstrip("/.").lower() or None
 
 
 def cite_clock(clock_name: str, dir: str = "pyaging_data", verbose: bool = True) -> None:
@@ -347,7 +349,8 @@ def cite_clock(clock_name: str, dir: str = "pyaging_data", verbose: bool = True)
             # A derived clock can carry more than one: the work that produced it and
             # the method reference it starts from. Give each its own line.
             for entry in [citation] if isinstance(citation, str) else citation:
-                step.payload(f"  {entry}")
+                # Text, because rich would read "[...]" in a plain string as markup.
+                step.payload(Text(f"  {entry}"))
             step.payload(Text(f"  Please also consider citing pyaging: {pyaging_citation}", style=MUTED))
             step.done(f"citation for {clock_name}")
         elif clock_dict:
@@ -454,7 +457,7 @@ def get_clock_metadata(clock_name: str, dir: str = "pyaging_data", verbose: bool
             return
         grid = Table.grid(padding=(0, 2))
         for key, value in clock_dict.items():
-            grid.add_row(f"[{MUTED}]{key}[/]", str(value))
+            grid.add_row(Text(key, style=MUTED), Text(str(value)))
         step.payload(grid)
         step.done(f"{clock_name} metadata")
 

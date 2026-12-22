@@ -27,7 +27,7 @@ import pytest
 
 import pyaging as pya
 from pyaging.predict._pred_utils import check_features_in_adata, predict_ages_with_model
-from tests.helpers import WEIGHTS_DIR, RecordingLogger, load_local_clock
+from tests.helpers import WEIGHTS_DIR, RecordingLogger, load_local_clock, missing_build_output
 
 pytestmark = pytest.mark.full_catalog
 
@@ -282,5 +282,5 @@ def test_every_shipped_clock_is_pinned():
     """A new clock must arrive with boundary expectations, not silently unpinned."""
     shipped = sorted(path.stem for path in WEIGHTS_DIR.glob("*.pt"))
     if not shipped:
-        pytest.skip(f"{WEIGHTS_DIR} is build output; generate it by running the clock notebooks")
+        missing_build_output(f"{WEIGHTS_DIR} is build output; generate it by running the clock notebooks")
     assert shipped == sorted(boundary_gold_standard_dict)

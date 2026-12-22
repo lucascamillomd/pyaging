@@ -17,7 +17,7 @@ revision such as ``main`` only after it restarts.
 import contextvars
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import suppress
 
 import httpx
@@ -216,11 +216,13 @@ def _prefetch_one(clock_name: str, dir: str) -> None:
         download_clock_weights(clock_name, dir)
 
 
-def prefetch_clock_weights(clock_names, dir: str = "pyaging_data") -> None:
+def prefetch_clock_weights(clock_names, dir: str = "pyaging_data", on_progress=None) -> None:
     """Resolve several clocks' weight files concurrently before they are loaded.
 
     Never raises: a clock that cannot be resolved here is reported by the
-    later serial :func:`download_clock_weights` call in its usual way.
+    later serial :func:`download_clock_weights` call in its usual way. An
+    interrupt passes through and cancels the downloads that have not started.
+    ``on_progress`` receives the number of clocks resolved so far and the total.
     """
     try:
         if isinstance(clock_names, str):
@@ -234,10 +236,17 @@ def prefetch_clock_weights(clock_names, dir: str = "pyaging_data") -> None:
                     pending.append(name)
         if len(pending) < 2:
             return
-        with ThreadPoolExecutor(max_workers=min(_PREFETCH_WORKERS, len(pending))) as executor:
-            for name in pending:
-                # Each worker needs its own copy: a context cannot be entered by two
-                # threads at once, and it carries the caller's quiet-progress-bar setting.
-                executor.submit(contextvars.copy_context().run, _prefetch_one, name, dir)
+        on_progress = on_progress or (lambda completed, total: None)
+        on_progress(0, len(pending))
+        executor = ThreadPoolExecutor(max_workers=min(_PREFETCH_WORKERS, len(pending)))
+        try:
+            # Each worker needs its own copy: a context cannot be entered by two
+            # threads at once, and it carries the caller's quiet-progress-bar setting.
+            downloads = [executor.submit(contextvars.copy_context().run, _prefetch_one, name, dir) for name in pending]
+            for completed, _ in enumerate(as_completed(downloads), start=1):
+                on_progress(completed, len(pending))
+        finally:
+            # Waiting here would hold an interrupt back until every queued download ran.
+            executor.shutdown(wait=False, cancel_futures=True)
     except Exception:
         return

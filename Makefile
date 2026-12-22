@@ -1,4 +1,4 @@
-.PHONY: lint format update build install update-clocks-notebooks update-all-clocks verify-hf-auth verify-hf-data-repo-public create-hf-data-repo upload-clocks-to-hf upload-static-data-to-hf tag-hf-data-repo process-tutorials test test-all test-tutorials docs version release-preflight commit tag release release-slim clean
+.PHONY: lint format update build install update-clocks-notebooks update-all-clocks verify-hf-auth verify-hf-data-repo-public create-hf-data-repo upload-clocks-to-hf upload-static-data-to-hf tag-hf-data-repo process-tutorials test test-catalog test-all test-tutorials docs version release-preflight commit tag release release-slim clean
 
 VERSION ?= v$(shell sed -n 's/^__version__ = "\(.*\)"/\1/p' src/pyaging/__init__.py)
 HF_REPO_ID ?= lucascamillomd/pyaging-data
@@ -11,6 +11,9 @@ RELEASE_MSG ?= "Release $(VERSION)"
 RELEASE_NUMBER = $(patsubst v%,%,$(VERSION))
 # Same list as the CI tutorials job: these notebooks pip install unpinned packages
 TUTORIALS_IGNORE ?= tutorials/tutorial_cpgptgrimage3.ipynb
+# What a release regenerates and `commit` stages. Anything else that changed, such
+# as a clock build script, has to be committed first or the tag would lack it
+RELEASE_PATHS = src/pyaging uv.lock pyproject.toml Makefile .github tests clocks/notebooks clocks/metadata tutorials docs/source docs/_static docs/development README.md CHANGELOG.md
 
 # Re-runs must move the tag to the freshly uploaded revision, so delete any
 # existing tag before recreating it (exist_ok would silently keep the old one)
@@ -121,6 +124,12 @@ test:
 	@echo "Running offline tests..."
 	uv run pytest || { echo "Offline tests failed"; exit 1; }
 
+# The default suite leaves out the pinned predictions of every clock. A release
+# rebuilds the weights, so it runs them too; missing weights fail instead of skip
+test-catalog:
+	@echo "Checking every clock against its pinned predictions..."
+	PYAGING_REQUIRE_WEIGHTS=1 uv run pytest -m full_catalog || { echo "Clock catalog tests failed"; exit 1; }
+
 test-all:
 	@echo "Running offline tests across supported Python versions..."
 	@for py in 3.11 3.12 3.13 3.14; do \
@@ -149,12 +158,16 @@ release-preflight:
 	@if git rev-parse -q --verify "refs/tags/$(VERSION)" >/dev/null; then echo "Tag $(VERSION) already exists locally"; exit 1; fi
 	@remote=$$(git ls-remote --tags origin "refs/tags/$(VERSION)") || { echo "Could not list tags on origin"; exit 1; }; \
 	if [ -n "$$remote" ]; then echo "Tag $(VERSION) already exists on origin"; exit 1; fi
+	@unstaged=$$(git status --porcelain -- . $(patsubst %,':!%',$(RELEASE_PATHS))) || exit 1; \
+	if [ -n "$$unstaged" ]; then echo "Commit or remove these changes first; the release would not include them:"; echo "$$unstaged"; exit 1; fi
+	@git fetch --quiet origin main || { echo "Could not fetch main from origin"; exit 1; }
+	@git merge-base --is-ancestor FETCH_HEAD HEAD || { echo "main is behind origin/main; pull before releasing"; exit 1; }
 
 # A re-run after a later step failed has nothing new to commit, which is fine;
 # a failed push is not, because every publish step after it assumes main is pushed
 commit:
 	@echo "Committing and pushing changes..."
-	git add src/pyaging uv.lock pyproject.toml Makefile .github tests clocks/notebooks clocks/metadata tutorials docs/source docs/_static docs/development README.md CHANGELOG.md
+	git add $(RELEASE_PATHS)
 	git diff --cached --quiet || git commit -m $(COMMIT_MSG) || { echo "Git commit failed"; exit 1; }
 	git push || { echo "Git push failed"; exit 1; }
 
@@ -177,6 +190,7 @@ release:
 	$(MAKE) update-all-clocks
 	$(MAKE) process-tutorials
 	$(MAKE) test
+	$(MAKE) test-catalog
 	$(MAKE) test-tutorials
 	$(MAKE) docs
 	$(MAKE) commit
@@ -195,6 +209,7 @@ release-slim:
 	$(MAKE) install
 	$(MAKE) update-all-clocks
 	$(MAKE) test
+	$(MAKE) test-catalog
 	$(MAKE) docs
 	$(MAKE) commit
 	$(MAKE) upload-clocks-to-hf

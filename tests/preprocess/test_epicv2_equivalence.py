@@ -98,7 +98,21 @@ def _nullable_probes():
     return _values(["cg1_TC11", "cg1_BC11", "cg2_TC11"], seed=9).astype("Float64")
 
 
+def _float32_missing_only_in_unique_probes():
+    # The duplicated probes are complete, but the dtype follows every probe.
+    frame = _float32_without_missing()
+    frame.loc["s0", "cg2_TC11"] = np.nan
+    return frame
+
+
+def _float32_scattered_duplicates():
+    # pandas averages in float32 unless all replicates of every CpG sit side by side.
+    return _values(["cg1_TC11", "cg2_TC11", "cg1_BC11", "cg3"], seed=10, n=7, dtype=np.float32).fillna(0.3)
+
+
 CASES = {
+    "float32_scattered_duplicates": _float32_scattered_duplicates,
+    "float32_missing_only_in_unique_probes": _float32_missing_only_in_unique_probes,
     "float32_without_missing": _float32_without_missing,
     "mixed_float_widths": _mixed_float_widths,
     "nullable_probes": _nullable_probes,
@@ -121,4 +135,14 @@ def test_aggregation_matches_groupby_reference(case):
     original = frame.copy()
     result = epicv2_probe_aggregation(frame, verbose=False)
     pd.testing.assert_frame_equal(result, _reference(frame), check_exact=True)
+    pd.testing.assert_frame_equal(frame, original)
+
+
+@pytest.mark.parametrize("columns", [["cg1", "cg2"], ["cg1_TC11", "cg2_TC11"], ["cg1_TC11", "cg1_BC11"]])
+def test_editing_the_result_leaves_the_input_alone(columns):
+    frame = _values(columns).fillna(0.5)
+    original = frame.copy()
+    result = epicv2_probe_aggregation(frame, verbose=False)
+    result.iloc[0, 0] = 9.0
+    result["added"] = 1.0
     pd.testing.assert_frame_equal(frame, original)

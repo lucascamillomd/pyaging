@@ -33,7 +33,9 @@ def _bigwig_chromosome(chromosome: str, lengths: dict[str, int]) -> str | None:
     return next((name for name in candidates if name in lengths), None)
 
 
-def bigwig_to_df(bw_files: str | list[str], dir: str = "pyaging_data", verbose: bool = True) -> pd.DataFrame:
+def bigwig_to_df(
+    bw_files: str | os.PathLike | list[str | os.PathLike], dir: str = "pyaging_data", verbose: bool = True
+) -> pd.DataFrame:
     """
     Convert bigWig files to a DataFrame, extracting signal data for genomic regions.
 
@@ -44,8 +46,8 @@ def bigwig_to_df(bw_files: str | list[str], dir: str = "pyaging_data", verbose: 
 
     Parameters
     ----------
-    bw_files: Union[str, List[str]]
-        A list of bigWig file paths. If a single string is provided, it is converted to a list.
+    bw_files: str, os.PathLike or list of them
+        One bigWig file path or a list of them.
 
     dir : str
         Retained for backward compatibility. Hugging Face files use its standard cache.
@@ -76,7 +78,7 @@ def bigwig_to_df(bw_files: str | list[str], dir: str = "pyaging_data", verbose: 
     NaN, and a warning lists those chromosomes; regions running past the chromosome end are clipped to it.
     This function requires pyBigWig to be installed.
     If pyBigWig is not available, an ImportError will be raised. To use this function, ensure you have installed
-    pyaging with the 'histone' extra: pip install pyaging[histone]
+    pyaging with the 'histone' extra: pip install "pyaging[histone]"
 
     Examples
     --------
@@ -88,8 +90,10 @@ def bigwig_to_df(bw_files: str | list[str], dir: str = "pyaging_data", verbose: 
     if not PYBIGWIG_AVAILABLE:
         raise ImportError("pyBigWig is not installed. To use this function, please install it.")
 
-    if isinstance(bw_files, str):
+    if isinstance(bw_files, str | os.PathLike):
         bw_files = [bw_files]
+    # pyBigWig opens string paths only.
+    bw_files = [os.fspath(bw_file) for bw_file in bw_files]
     if not bw_files:
         raise ValueError("bw_files must contain at least one bigWig file.")
 
@@ -213,7 +217,8 @@ def df_to_adata(
         elif isinstance(metadata_cols, str) or not pd.api.types.is_list_like(metadata_cols):
             metadata_cols = [metadata_cols]
         else:
-            metadata_cols = list(metadata_cols)
+            # A repeated name would give adata.obs duplicate columns, which cannot be saved.
+            metadata_cols = list(dict.fromkeys(metadata_cols))
         missing_cols = [column for column in metadata_cols if column not in df.columns]
         if missing_cols:
             raise KeyError(f"Metadata columns not found in df: {missing_cols}")
@@ -249,6 +254,12 @@ def df_to_adata(
 
 
 _EPICV2_SUFFIX = re.compile(r"_[TB][CO]\d+$")
+
+
+def _averages_in_float64(probes: pd.DataFrame, cpg_sites: pd.Index) -> bool:
+    """Whether pandas 3 averages these float32 probes in float64, as it does for complete, contiguous groups."""
+    contiguous = (np.diff(pd.factorize(cpg_sites)[0]) >= 0).all()
+    return bool(contiguous) and not probes.isna().to_numpy().any()
 
 
 def epicv2_probe_aggregation(df: pd.DataFrame, verbose: bool = True):
@@ -290,7 +301,8 @@ def epicv2_probe_aggregation(df: pd.DataFrame, verbose: bool = True):
         # Even singleton probes need canonical CpG names for clock matching.
         if n_duplicated_probes == 0:
             step.done(f"no duplicated probes across {df.shape[1]} columns")
-            return df if df.columns.equals(cpg_sites) else df.set_axis(cpg_sites, axis=1)
+            # A new frame either way, so editing the result leaves the input alone.
+            return df.set_axis(df.columns if df.columns.equals(cpg_sites) else cpg_sites, axis=1)
 
         step.update(f"averaging {n_duplicated_probes} duplicated probes")
         # Group by position so repeated column labels are counted only once.
@@ -299,15 +311,24 @@ def epicv2_probe_aggregation(df: pd.DataFrame, verbose: bool = True):
         # Average every column that maps to a probe CpG (including an unsuffixed copy of it);
         # pass all other columns through unchanged.
         is_probe = np.asarray(cpg_sites.isin(cpg_sites[np.asarray(is_probe, dtype=bool)]), dtype=bool)
-        # For float64 probes, averaging a lone probe only renames it, so only duplicated CpGs (a
-        # small fraction of an array) are grouped. For other dtypes the groupby's output dtype
-        # depends on every probe column (and, for float32, on whether values are missing), so
-        # all probes are grouped together.
-        float64_probes = (df.dtypes[is_probe] == np.float64).all()
-        grouped = is_probe & cpg_sites.duplicated(keep=False) if float64_probes else is_probe
+        # Averaging a lone probe only renames it, so when all probes share a float dtype only
+        # duplicated CpGs (a small fraction of an array) are grouped. For other dtypes the
+        # groupby's output dtype depends on every probe column, so all are grouped together.
+        dtypes = df.dtypes[is_probe].unique()
+        shared_dtype = dtypes[0] if len(dtypes) == 1 and dtypes[0] in (np.float64, np.float32) else None
+        grouped = is_probe if shared_dtype is None else is_probe & cpg_sites.duplicated(keep=False)
         single = is_probe & ~grouped
-        aggregated_probes = df.loc[:, grouped].T.groupby(cpg_sites[grouped], sort=False).mean().T
         single_probes = df.loc[:, single].set_axis(cpg_sites[single], axis=1)
+        if shared_dtype == np.float32 and not _averages_in_float64(df.loc[:, is_probe], cpg_sites[is_probe]):
+            # The duplicated probes alone can qualify for float64 averaging when all probes
+            # together do not. An extra all-NaN group keeps them on the float32 path.
+            probes = df.loc[:, grouped].assign(**{"": np.float32(np.nan)})
+            keys = cpg_sites[grouped].append(pd.Index([""], name=cpg_sites.name))
+            aggregated_probes = probes.T.groupby(keys, sort=False).mean().T.iloc[:, :-1]
+        else:
+            aggregated_probes = df.loc[:, grouped].T.groupby(cpg_sites[grouped], sort=False).mean().T
+            if shared_dtype is not None:
+                single_probes = single_probes.astype(aggregated_probes.dtypes.iloc[0])
         others = df.loc[:, ~is_probe].set_axis(cpg_sites[~is_probe], axis=1)
         aggregated_df = pd.concat([others, single_probes, aggregated_probes], axis=1)[cpg_sites.unique()]
         step.done(f"{df.shape[1]} probes aggregated into {aggregated_df.shape[1]} unique CpG sites")

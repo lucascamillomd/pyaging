@@ -90,3 +90,8 @@ def test_matches_reference_after_mapping_fixture():
     assert set(out.columns) == set(expected.index)
     # Counts are integers summed exactly, so the R output is reproduced bit for bit.
     assert np.array_equal(out.loc[expected.columns, expected.index].to_numpy(), expected.to_numpy().T)
+
+
+def test_versioned_ensembl_ids_map_like_unversioned_ones():
+    out = _map_to_mouse_entrez(_frame(["ENSG00000124762.14", "NOT.1"]), "human", MAPPING)
+    assert list(out.columns) == ["12575"]

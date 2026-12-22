@@ -21,9 +21,18 @@ uv run pytest tests/integration/test_hf_smoke.py -m online
 uv run pytest -m full_catalog
 ```
 
-The full catalog can download about 25 GiB. Boundary checks also need locally
-built weights. CI runs the offline suite on macOS and Linux with Python
-3.11–3.14, plus lint, documentation, and workflow-security checks.
+The clock catalogue's JavaScript has its own tests, which need Node.js:
+
+```bash
+node --test docs/_static/tests/*.test.js
+```
+
+The full catalog compares every clock with its pinned predictions. It downloads
+nothing: tests skip for each weight file missing from `clocks/weights`, unless
+`PYAGING_REQUIRE_WEIGHTS=1` makes them fail, as `make test-catalog` does.
+
+CI runs the offline suite on macOS and Linux with Python 3.11–3.14, plus lint,
+documentation, JavaScript, and workflow-security checks.
 
 # Package and data releases
 
@@ -38,8 +47,10 @@ package-only release commands. Installed packages read Hugging Face `main`, so
 the steps run in this order:
 
 1. `release-preflight` stops unless the branch is `main`, `VERSION` has the
-   form `vX.Y.Z`, and the tag exists neither locally nor on `origin`.
-2. Local work: version bump, lint, build, clock metadata, tests and docs.
+   form `vX.Y.Z`, the tag exists neither locally nor on `origin`, `main` contains
+   `origin/main`, and nothing outside the files that `commit` stages is modified.
+2. Local work: version bump, lint, build, clock metadata, tests, the pinned
+   predictions of every clock, and docs.
    `release` also re-executes the clock notebooks and tutorials.
 3. `commit` commits and pushes `main`.
 4. `upload-clocks-to-hf` uploads per-clock weights and sidecars, then the
@@ -59,7 +70,7 @@ reproducibility is required. A package-only release need not create a data tag,
 but a release whose weights changed must have its Hugging Face data tag. The
 `v0.6.1` and `v0.6.2` tags were added on 2026-11-19, after those releases:
 on the shared repository, on `pyaging/phenoage`, and on the eight clocks that
-have no copy in the shared repository. The 0.6.0, 0.6.3, 0.6.4 and 0.6.5 package
+have no copy in the shared repository. The 0.6.0 and 0.6.3 to 0.6.6 package
 releases use existing weights and have no corresponding data tag.
 
 For an authorized data release, `clocks/hf_repo_sync.py` uploads weights,
