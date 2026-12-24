@@ -2,8 +2,9 @@
 
 ## 0.6.6
 
-- The clock catalogue has an "Ask AI" column. Its buttons open ChatGPT, Claude or
-  Gemini with a short question about the clock, its training data and when to use it.
+- The clock catalogue has an "Ask AI" column. ChatGPT and Claude open
+  with a prompt about the clock, its training data and when to choose it over
+  alternatives. The Gemini button shows and copies the prompt to paste into chat.
 - KNN imputation is much faster when samples from different platforms are merged,
   and median imputation no longer goes through scikit-learn.
 - `epicv2_probe_aggregation` needs far less extra memory for float32 data and always

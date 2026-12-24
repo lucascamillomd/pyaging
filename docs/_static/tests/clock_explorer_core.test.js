@@ -118,7 +118,7 @@ const asked = { clock_name: "altumage", data_type: "DNA methylation", year: 2022
 assert.strictEqual(
   core.askPrompt(asked),
   'Concisely describe the "altumage" aging clock or biomarker (DNA methylation, 2022, https://doi.org/10.1038/s41514-022-00085-y): ' +
-    "what it predicts, its training data, how it works, when to use it and its main limitations. Say so if you are unsure of anything.",
+    "what it predicts, its training data, how it works and its main limitations. Compare it with relevant alternative clocks and explain when to use each. Say so if you are unsure of anything.",
 );
 const [chatgpt, claude, gemini] = core.askLinks(asked);
 assert.ok(chatgpt.url.startsWith("https://chatgpt.com/?q=Concisely%20describe"));

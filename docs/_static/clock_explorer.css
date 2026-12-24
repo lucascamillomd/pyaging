@@ -208,6 +208,7 @@ body[data-theme="dark"] .ce-approval.is-approved { color: #bbf7d0; background: #
 .ce-ask-link { --ce-tint: #0e8f6f; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
   width: 28px; height: 28px; border-radius: 7px; color: var(--ce-muted); text-decoration: none;
   transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
+button.ce-ask-link { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; }
 .ce-ask-link:visited { color: var(--ce-muted); }
 .ce-ask-link.is-claude { --ce-tint: #c15f3c; }
 .ce-ask-link.is-gemini { --ce-tint: #2b7bf0; }
@@ -238,7 +239,8 @@ body[data-theme="dark"] .ce-ask-link.is-gemini { --ce-tint: #6aa6ff; }
 @keyframes ce-toast { from { opacity: 0; transform: translateY(8px); } }
 .ce-toast p { margin: 0; }
 .ce-toast .ce-btn { background: #fff; color: #132238; }
-.ce-toast.has-text { width: 440px; padding: 14px 16px; }
+.ce-toast a.ce-btn { display: inline-block; margin-right: 8px; text-decoration: none; }
+.ce-toast.has-text { width: min(440px, 100%); max-height: calc(100dvh - 40px); overflow: auto; padding: 14px 16px; }
 .ce-toast textarea { display: block; box-sizing: border-box; width: 100%; margin: 10px 0; padding: 8px 10px; border: 1px solid #8fa3bf; border-radius: 7px;
   background: #fff; color: #132238; font: inherit; font-size: 16px; line-height: 1.4; resize: vertical; }
 
