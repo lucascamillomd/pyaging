@@ -432,29 +432,30 @@
     return sprite;
   }
   function askLink(link, clockName, labelled) {
-    var a = el("a", "ce-ask-link is-" + link.id);
-    a.href = link.url;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
+    var a = el(link.copy ? "button" : "a", "ce-ask-link is-" + link.id);
+    if (link.copy) {
+      a.type = "button";
+    } else {
+      a.href = link.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+    }
     var label = "Ask " + link.name + " about " + clockName;
-    a.setAttribute("aria-label", label);
-    a.title = link.copy ? label + " (copies the prompt to paste)" : label;
+    a.title = link.copy ? label + " (show and copy prompt)" : label;
+    a.setAttribute("aria-label", a.title);
     var icon = svgEl("svg", { "class": "ce-ask-icon", "aria-hidden": "true" });
     icon.appendChild(svgEl("use", { href: "#ce-icon-" + link.id }));
     a.appendChild(icon);
     if (labelled) a.appendChild(el("span", null, link.name));
-    function copyPrompt() {
-      copyText(link.prompt).then(
-        function () { showToast("Prompt copied. Paste it into " + link.name + "."); },
-        function () { showToast("Could not copy the prompt. Copy it below and paste it into " + link.name + ".", link.prompt); }
-      );
-    }
     a.addEventListener("click", function (e) {
       e.stopPropagation(); // the row underneath opens on click
-      if (link.copy) copyPrompt();
+      if (!link.copy) return;
+      var status = showToast("Copy the prompt, then paste it into " + link.name + ".", link.prompt, link);
+      copyText(link.prompt).then(
+        function () { status.textContent = "Prompt copied. Open " + link.name + " and paste it into the chat."; },
+        function () { status.textContent = "Copy the selected prompt manually, then paste it into " + link.name + "."; }
+      );
     });
-    // A middle click opens the tab too, but fires auxclick instead of click.
-    if (link.copy) a.addEventListener("auxclick", function (e) { if (e.button === 1) copyPrompt(); });
     return a;
   }
   function askLinks(c, labelled) {
@@ -469,47 +470,43 @@
 
   function copyText(text) {
     // The clipboard API is missing on plain http pages.
-    if (!navigator.clipboard) return Promise.reject(new Error("no clipboard"));
+    if (!navigator.clipboard || !navigator.clipboard.writeText) return Promise.reject(new Error("no clipboard"));
     return navigator.clipboard.writeText(text);
   }
 
-  // A brief message at the bottom of the screen. With `manual`, it stays until
-  // dismissed and holds that text, selected, for copying by hand.
-  var toast = null, toastTimer;
+  // Keep the selected text available until the reader dismisses it.
+  var toast = null;
   function hideToast() {
     if (!toast) return;
     var box = toast.box, hadFocus = box.contains(document.activeElement);
-    clearTimeout(toastTimer);
     box.classList.add("is-leaving");
     setTimeout(function () { box.remove(); }, 160);
     if (hadFocus && toast.opener) toast.opener.focus({ preventScroll: true });
     toast = null;
   }
-  function showToast(message, manual) {
+  function showToast(message, manual, link) {
     hideToast();
-    var box = el("div", "ce-toast" + (manual ? " has-text" : ""));
-    box.appendChild(el("p", null, message));
+    var box = el("div", "ce-toast has-text");
+    var status = box.appendChild(el("p", null, message));
     toast = { box: box, opener: document.activeElement };
     toastRegion.appendChild(box);
-    if (!manual) { toastTimer = setTimeout(expireToast, 5000); return; }
     var field = el("textarea");
     field.readOnly = true; field.rows = 6; field.value = manual;
     field.setAttribute("aria-label", "Text to copy");
     var close = el("button", "ce-btn", "Close");
     close.type = "button";
     close.addEventListener("click", hideToast);
-    box.appendChild(field); box.appendChild(close);
+    box.appendChild(field);
+    if (link) {
+      var open = box.appendChild(el("a", "ce-btn", "Open " + link.name));
+      open.href = link.url;
+      open.target = "_blank";
+      open.rel = "noopener noreferrer";
+    }
+    box.appendChild(close);
     field.focus({ preventScroll: true });
     field.select();
-  }
-  // The assistant's tab opens on top of this one: a message that ran out
-  // unseen gets its time again when the reader comes back.
-  function expireToast() {
-    if (!document.hidden) { hideToast(); return; }
-    var unseen = toast;
-    document.addEventListener("visibilitychange", function () {
-      if (toast === unseen) toastTimer = setTimeout(expireToast, 5000);
-    }, { once: true });
+    return status;
   }
 
   // ---------- detail ----------

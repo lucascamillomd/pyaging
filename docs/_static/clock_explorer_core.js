@@ -128,7 +128,7 @@
     var known = [clock.data_type, clock.year, clock.doi].map(function (v) { return formatValue(v); }).filter(Boolean);
     return 'Concisely describe the "' + clock.clock_name + '" aging clock or biomarker' +
       (known.length ? " (" + known.join(", ") + ")" : "") +
-      ": what it predicts, its training data, how it works, when to use it and its main limitations." +
+      ": what it predicts, its training data, how it works and its main limitations. Compare it with relevant alternative clocks and explain when to use each." +
       " Say so if you are unsure of anything.";
   }
 
