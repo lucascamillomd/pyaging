@@ -200,7 +200,7 @@ body[data-theme="dark"] .ce-approval.is-approved { color: #bbf7d0; background: #
   font: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
 .ce-copy.is-done { background: var(--ce-primary); color: var(--ce-on-primary); }
 
-/* Ask AI: three quiet icons per row, tinted with each assistant's color on
+/* Ask AI: icons in each row, tinted with each assistant's color on
    hover and focus; the details panel repeats them with names. */
 .ce-sprite { position: absolute; }
 .ce-table .ce-col-ask { width: 1%; padding: 0 8px; }
@@ -208,18 +208,14 @@ body[data-theme="dark"] .ce-approval.is-approved { color: #bbf7d0; background: #
 .ce-ask-link { --ce-tint: #0e8f6f; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
   width: 28px; height: 28px; border-radius: 7px; color: var(--ce-muted); text-decoration: none;
   transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
-button.ce-ask-link { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; }
 .ce-ask-link:visited { color: var(--ce-muted); }
 .ce-ask-link.is-claude { --ce-tint: #c15f3c; }
-.ce-ask-link.is-gemini { --ce-tint: #2b7bf0; }
 .ce-ask-link:hover, .ce-ask-link:focus-visible { color: var(--ce-tint); background: color-mix(in srgb, var(--ce-tint) 14%, transparent); }
 body[data-theme="dark"] .ce-ask-link { --ce-tint: #2fc59c; }
 body[data-theme="dark"] .ce-ask-link.is-claude { --ce-tint: #e08a6d; }
-body[data-theme="dark"] .ce-ask-link.is-gemini { --ce-tint: #6aa6ff; }
 @media (prefers-color-scheme: dark) {
   body[data-theme="auto"] .ce-ask-link { --ce-tint: #2fc59c; }
   body[data-theme="auto"] .ce-ask-link.is-claude { --ce-tint: #e08a6d; }
-  body[data-theme="auto"] .ce-ask-link.is-gemini { --ce-tint: #6aa6ff; }
 }
 .ce-ask-icon { width: 16px; height: 16px; fill: currentColor; }
 .ce-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
@@ -229,7 +225,7 @@ body[data-theme="dark"] .ce-ask-link.is-gemini { --ce-tint: #6aa6ff; }
 .ce-ask .ce-ask-link span { color: var(--color-foreground-primary, #000); }
 .ce-ask .ce-ask-link:hover, .ce-ask .ce-ask-link:focus-visible { border-color: var(--ce-tint); }
 
-/* Status message, e.g. after copying a prompt. Ink on both themes. The region
+/* Manual copy fallback for code snippets. Ink on both themes. The region
    is always present, so screen readers announce what is added to it. */
 .ce-toast-region { position: fixed; z-index: 40; inset: auto 16px 24px; display: flex; justify-content: center; pointer-events: none; }
 .ce-toast { box-sizing: border-box; max-width: 440px; padding: 10px 16px; border: 1px solid #3d5170; border-radius: 10px; background: #132238;
@@ -239,7 +235,6 @@ body[data-theme="dark"] .ce-ask-link.is-gemini { --ce-tint: #6aa6ff; }
 @keyframes ce-toast { from { opacity: 0; transform: translateY(8px); } }
 .ce-toast p { margin: 0; }
 .ce-toast .ce-btn { background: #fff; color: #132238; }
-.ce-toast a.ce-btn { display: inline-block; margin-right: 8px; text-decoration: none; }
 .ce-toast.has-text { width: min(440px, 100%); max-height: calc(100dvh - 40px); overflow: auto; padding: 14px 16px; }
 .ce-toast textarea { display: block; box-sizing: border-box; width: 100%; margin: 10px 0; padding: 8px 10px; border: 1px solid #8fa3bf; border-radius: 7px;
   background: #fff; color: #132238; font: inherit; font-size: 16px; line-height: 1.4; resize: vertical; }
