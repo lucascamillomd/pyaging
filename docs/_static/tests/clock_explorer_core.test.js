@@ -120,18 +120,16 @@ assert.strictEqual(
   'Concisely describe the "altumage" aging clock or biomarker (DNA methylation, 2022, https://doi.org/10.1038/s41514-022-00085-y): ' +
     "what it predicts, its training data, how it works and its main limitations. Compare it with relevant alternative clocks and explain when to use each. Say so if you are unsure of anything.",
 );
-const [chatgpt, claude, gemini] = core.askLinks(asked);
+const links = core.askLinks(asked);
+assert.deepStrictEqual(links.map((link) => link.id), ["chatgpt", "claude"]);
+const [chatgpt, claude] = links;
 assert.ok(chatgpt.url.startsWith("https://chatgpt.com/?q=Concisely%20describe"));
 assert.ok(claude.url.startsWith("https://claude.ai/new?q=Concisely%20describe"));
 assert.strictEqual(queryOf(chatgpt.url), core.askPrompt(asked));
 assert.strictEqual(queryOf(claude.url), core.askPrompt(asked));
-// Gemini cannot be prefilled: a plain address, and a prompt to copy.
-assert.strictEqual(gemini.url, "https://gemini.google.com/app");
-assert.deepStrictEqual([chatgpt.copy, claude.copy, gemini.copy], [false, false, true]);
-assert.strictEqual(gemini.prompt, core.askPrompt(asked));
 // Reserved characters and accents survive the round trip and never leak into the URL.
 const awkward = { clock_name: 'a"b & c#d?e=f+100%é', data_type: "protéomique", year: 2020, doi: "https://doi.org/10.1/x(1)<2>#3&4" };
-core.askLinks(awkward).slice(0, 2).forEach((link) => {
+core.askLinks(awkward).forEach((link) => {
   assert.strictEqual(queryOf(link.url), core.askPrompt(awkward));
   assert.strictEqual(new URL(link.url).hash, "");
   assert.deepStrictEqual([...new URL(link.url).searchParams.keys()], ["q"]);

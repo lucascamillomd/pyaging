@@ -132,14 +132,11 @@
       " Say so if you are unsure of anything.";
   }
 
-  // ChatGPT and Claude take the question in the URL. Gemini has no reliable
-  // way to do that, so its question is copied for the reader to paste.
   function askLinks(clock) {
-    var prompt = askPrompt(clock), q = encodeURIComponent(prompt);
+    var q = encodeURIComponent(askPrompt(clock));
     return [
-      { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com/?q=" + q, prompt: prompt, copy: false },
-      { id: "claude", name: "Claude", url: "https://claude.ai/new?q=" + q, prompt: prompt, copy: false },
-      { id: "gemini", name: "Gemini", url: "https://gemini.google.com/app", prompt: prompt, copy: true },
+      { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com/?q=" + q },
+      { id: "claude", name: "Claude", url: "https://claude.ai/new?q=" + q },
     ];
   }
 
